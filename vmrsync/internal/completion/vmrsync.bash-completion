@@ -5,7 +5,7 @@ _vmrsync_completion() {
     _init_completion || return
 
     case ${prev} in
-        restore|backup|check)
+        restore|backup|sync|status|check)
             return
             ;;
         --exclude|--exclude-from)
@@ -22,7 +22,7 @@ _vmrsync_completion() {
     esac
 
     if [[ ${cword} -eq 1 ]]; then
-        COMPREPLY=($(compgen -W "restore backup check prepare completion version help" -- "${cur}"))
+        COMPREPLY=($(compgen -W "restore backup sync status check prepare completion version help" -- "${cur}"))
         return
     fi
 

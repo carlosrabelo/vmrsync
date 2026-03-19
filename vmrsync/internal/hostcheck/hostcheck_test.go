@@ -20,8 +20,12 @@ func TestParseSSHTargetHost(t *testing.T) {
 		{"[2001:db8::1]", "2001:db8::1", false},
 		{"user@[2001:db8::1]", "2001:db8::1", false},
 		{"192.168.1.1:2222", "192.168.1.1", false},
+		{"localhost:2222", "localhost", false},
+		{"user@localhost:2222", "localhost", false},
+		{"my-laptop:22", "my-laptop", false},
 		{"[::1]:2222", "::1", false},
 		{"[bad", "", true},
+		{":2222", "", true},
 	}
 	for _, tt := range tests {
 		got, err := parseSSHTargetHost(tt.in)
@@ -157,6 +161,22 @@ func TestEnsureRemoteSSHHost_lookupFailsAllows(t *testing.T) {
 
 	if err := EnsureRemoteSSHHost("ssh-config-alias"); err != nil {
 		t.Fatalf("unresolvable name should pass literal checks: %v", err)
+	}
+}
+
+func TestEnsureRemoteSSHHost_rejectsPortVariantsOfLocal(t *testing.T) {
+	saveHostname, saveAddrs, saveLookup := GetHostname, ListLocalAddrs, LookupHostIPs
+	t.Cleanup(func() {
+		GetHostname, ListLocalAddrs, LookupHostIPs = saveHostname, saveAddrs, saveLookup
+	})
+	GetHostname = func() (string, error) { return "my-laptop", nil }
+	ListLocalAddrs = func() ([]net.Addr, error) { return nil, nil }
+	LookupHostIPs = func(host string) ([]net.IP, error) { return nil, nil }
+
+	for _, h := range []string{"localhost:2222", "user@localhost:22", "my-laptop:2222", "MY-LAPTOP:22"} {
+		if err := EnsureRemoteSSHHost(h); err == nil {
+			t.Errorf("EnsureRemoteSSHHost(%q) want error", h)
+		}
 	}
 }
 

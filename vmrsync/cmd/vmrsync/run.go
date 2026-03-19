@@ -11,6 +11,8 @@ import (
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/completion"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/prepare"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/rsyncrun"
+	"github.com/carlosrabelo/vmrsync/vmrsync/internal/status"
+	"github.com/carlosrabelo/vmrsync/vmrsync/internal/syncrun"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/usage"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/version"
 )
@@ -61,12 +63,26 @@ func run(osArgs []string) {
 		cfg := cli.ParseSyncArgs(command, rest)
 		rsyncrun.SetupEnvironment(cfg)
 		rsyncrun.RunSync(cfg)
+	case "sync":
+		cfg := cli.ParseSyncArgs(command, rest)
+		rsyncrun.SetupEnvironment(cfg)
+		if err := syncrun.Run(cfg, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		os.Exit(0)
+	case "status":
+		cfg := cli.ParseStatusArgs(rest)
+		rsyncrun.SetupEnvironment(cfg)
+		if err := status.Run(cfg, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		os.Exit(0)
 	default:
 		if len(osArgs) > 1 && strings.HasPrefix(osArgs[1], "-") {
 			log.Fatalf("command must be the first argument (got %q); expected: <command> <machine> [<folder>] [options]", osArgs[1])
 		}
 		if len(osArgs) > 1 {
-			log.Fatalf("Invalid command '%s'. Must be 'restore', 'backup', 'prepare', 'check', 'completion', 'version', or 'help'.", osArgs[1])
+			log.Fatalf("Invalid command '%s'. Must be 'restore', 'backup', 'sync', 'status', 'prepare', 'check', 'completion', 'version', or 'help'.", osArgs[1])
 		}
 		usage.Print()
 		os.Exit(0)

@@ -5,6 +5,8 @@ _vmrsync() {
 	commands=(
 		'restore:Sync FROM remote TO local'
 		'backup:Sync FROM local TO remote'
+		'sync:Safe 3-way sync with a peer'
+		'status:Local baselines/git summary or peer plan'
 		'check:Verify SSH and sync paths'
 		'prepare:Create /vmrsync on remote'
 		'completion:Install shell completion'
@@ -22,7 +24,7 @@ _vmrsync() {
 		;;
 	args)
 		case $words[1] in
-		restore|backup|check)
+		restore|backup|sync|status|check)
 			_arguments \
 				'--dry-run[Print rsync command without running it]' \
 				'--exclude[Exclude files matching pattern]:pattern:' \

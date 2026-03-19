@@ -1,6 +1,6 @@
 # VM RSync
 
-Sincronização bidirecional de arquivos entre uma árvore de trabalho local e máquinas remotas, com rsync sobre SSH e os comandos `restore`, `backup` e `prepare`.
+Sincronização bidirecional de arquivos entre uma árvore de trabalho local e máquinas remotas, com rsync sobre SSH, comandos seguros de 3 vias `sync`/`status` e espelhos brutos `restore`/`backup`.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-blue.svg)](https://go.dev/)
@@ -8,12 +8,19 @@ Sincronização bidirecional de arquivos entre uma árvore de trabalho local e m
 
 ## Destaques
 
-- Puxe ou envie para o host remoto com `vmrsync restore` e `vmrsync backup`
+- **`vmrsync sync <peer> [<folder>]` seguro de 3 vias**: baseline por máquina e por peer, então a ponte é só armazenamento e o sync direto entre máquinas também funciona
+  - Conflitos abortam o plano inteiro (nada é aplicado); sem sobrescrita silenciosa
+  - O primeiro sync nunca apaga; transferências usam `--files-from --checksum` e nunca `--delete`
+  - Sobrescritas e exclusões vão para a lixeira (remota em `<remoteRoot>/.vmrsync-trash/`, local no estado)
+  - `.git/` e `.vmrsync-trash/` são sempre excluídos do `sync`; use `.vmrsyncignore` para outros gerados/build
+  - `--no-delete` desliga a propagação de exclusões; `--dry-run` mostra as ações planejadas
+- **`vmrsync status`** / **`vmrsync status <peer> [<folder>]`**: baselines conhecidos, mudanças locais pendentes, resumo git por projeto (branch/dirty/ahead-behind) e o plano 3-vias do peer sem aplicar nada (reconciles são contados, não listados)
+- Puxe ou envie para o host remoto com espelhos brutos `vmrsync restore` e `vmrsync backup` (não use em pontes compartilhadas)
 - Inicialize `/vmrsync` no remoto com `vmrsync prepare` (usa `sudo` no remoto)
 - Sincronize para `/vmrsync` no remoto por padrão, ou `--mirror` para usar o mesmo caminho do local
-- Recusa alvos que se resolvem para esta máquina (localhost, loopback, hostname local, IPs locais)
+- Recusa alvos que se resolvem para esta máquina (localhost, loopback, hostname local, IPs locais), inclusive formas `host:porta`
 - Visualize com `--dry-run`, limite o tempo com `--timeout-seconds`, ajuste SSH via `--ssh-port` / `--ssh-key`
-- `--exclude`, `--exclude-from`, `.vmrsyncignore` automático, `--no-delete`, `--verbose`, `--quiet`
+- `--exclude`, `--exclude-from`, `.vmrsyncignore` automático (use para gerados/build), `--no-delete`, `--verbose`, `--quiet`
 - `vmrsync check` verifica SSH e se os caminhos de sync existem antes de sincronizar
 - Completion system-wide via `sudo vmrsync completion bash|zsh|fish`
 
@@ -21,6 +28,7 @@ Sincronização bidirecional de arquivos entre uma árvore de trabalho local e m
 
 - **Go 1.26+** — build a partir do código; [download](https://go.dev/dl/)
 - **rsync** e **cliente OpenSSH** (`ssh`) na máquina onde você executa o `vmrsync`
+- **Ferramenta SHA-256** (`sha256sum` ou `shasum`) nos peers com os quais você faz `sync` (usada para hashes remotos; o `sync` falha com mensagem clara se faltar)
 - **Acesso SSH** ao host remoto (e `sudo` no remoto para `prepare`)
 - **Root** — necessário para `completion` system-wide em `/usr/local`
 
@@ -68,16 +76,19 @@ go install github.com/carlosrabelo/vmrsync/vmrsync/cmd/vmrsync@latest
 Guias completos (também em [GitHub Pages](https://carlosrabelo.github.io/vmrsync/)): [User Guide](docs/GUIDE.md) · [Guia de Uso](docs/GUIDE-PT.md)
 
 ```bash
-vmrsync prepare my-vm                 # cria /vmrsync no remoto (staging)
-vmrsync check my-vm project1
-vmrsync backup my-vm project1
-vmrsync restore my-vm project1
-vmrsync backup my-vm project1 --dry-run
-vmrsync backup my-vm project1 --mirror
+vmrsync prepare bridge               # cria /vmrsync no peer (staging, uma vez por peer)
+vmrsync sync bridge project1 --dry-run
+vmrsync sync bridge project1         # sync seguro de 3 vias com a ponte (só armazenamento)
+vmrsync status                       # baselines, mudanças locais pendentes, resumo git
+vmrsync status bridge project1       # plano 3-vias + conflitos, sem mudanças
+vmrsync sync outro-pc project1 --mirror  # direto máquina-a-máquina (mesmo caminho local no peer)
+vmrsync check bridge project1
+vmrsync backup bridge project1       # espelho bruto de mão única (não use em ponte compartilhada)
+vmrsync restore bridge project1
 sudo vmrsync completion bash
 ```
 
-Ordem fixa dos argumentos: `<command> <machine> [<folder>] [options]`.
+Ordem fixa dos argumentos: `<command> <machine> [<folder>] [options]`. `status` sem máquina é a única invocação sem argumento posicional.
 
 A raiz padrão é `$HOME/Sources` (`VMRSYNC_PATH`). No modo staging (padrão) o remoto usa `/vmrsync`; com `--mirror` o remoto usa o mesmo caminho.
 
@@ -86,15 +97,17 @@ A raiz padrão é `$HOME/Sources` (`VMRSYNC_PATH`). No modo staging (padrão) o 
 | Variável / flag | Padrão | Descrição |
 |-----------------|--------|-----------|
 | `VMRSYNC_PATH` | `$HOME/Sources` | Raiz de sync local (também remota com `--mirror`) |
+| `XDG_STATE_HOME` | `~/.local/state` | Base dos baselines (`vmrsync/state/`) e lixeira local (`vmrsync/trash/`) |
 | `--mirror` | off | Espelha o caminho local no remoto em vez de `/vmrsync` |
 | `--timeout-seconds` | `7200` | Limite rígido do rsync (`0` desativa) |
 | `.vmrsyncignore` | — | Padrões de exclusão carregados automaticamente |
+| `.vmrsync-trash` | reservado | Raiz oculta de lixeira no peer; sempre excluída e rejeitada como nome de pasta |
 
 ## Estrutura do Projeto
 
 ```
 vmrsync/cmd/vmrsync/   # Ponto de entrada da CLI
-vmrsync/internal/      # cli, config, hostcheck, rsyncrun, completion, …
+vmrsync/internal/      # cli, config, hostcheck, rsyncrun, inventory, syncstate, syncplan, remote, syncrun, status, completion, …
 bin/                   # Binários compilados (git-ignored)
 .make/                 # Scripts de build e install
 docs/                  # Guias de uso + GitHub Pages

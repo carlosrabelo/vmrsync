@@ -36,9 +36,11 @@ func parseSSHTargetHost(machine string) (host string, err error) {
 		colon := strings.LastIndex(h, ":")
 		tail := h[colon+1:]
 		if isNumericPort(tail) {
-			if ip := net.ParseIP(h[:colon]); ip != nil {
-				return h[:colon], nil
+			hostPart := h[:colon]
+			if hostPart == "" {
+				return "", fmt.Errorf("empty host before port in %q", machine)
 			}
+			return hostPart, nil
 		}
 	}
 	return h, nil

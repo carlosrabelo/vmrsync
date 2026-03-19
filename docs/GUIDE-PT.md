@@ -23,6 +23,7 @@ Antes de instalar o VM RSync, certifique-se de ter:
 - **Go** (versão 1.26 ou posterior)
 - **rsync** (geralmente pré-instalado no Linux/macOS)
 - **Cliente SSH** (geralmente pré-instalado no Linux/macOS)
+- Para `sync`: uma **ferramenta SHA-256** (`sha256sum` ou `shasum`) no peer (usada para hashes de conteúdo remotos)
 
 ### Verificando Pré-requisitos
 
@@ -107,6 +108,12 @@ source ~/.bashrc
 ```
 
 Padrão: `$HOME/Sources`
+
+**XDG_STATE_HOME** - Diretório base dos baselines por máquina e da lixeira local
+
+- Baselines: `$XDG_STATE_HOME/vmrsync/state/<chave>.json` (padrão `~/.local/state/vmrsync/state/`)
+- Lixeira local: `$XDG_STATE_HOME/vmrsync/trash/<chave>/<timestamp>/`
+- `VMRSYNC_PATH` aponta para a árvore sincronizada; mantenha `XDG_STATE_HOME` fora dela.
 
 ### Configuração SSH
 
@@ -200,8 +207,10 @@ A ordem dos argumentos é fixa: `command`, depois `machine`, depois `folder` opc
 
 | Comando      | Descrição                                     |
 |--------------|-----------------------------------------------|
-| `restore`    | Sincroniza DO remoto PARA o local             |
-| `backup`     | Sincroniza DO local PARA o remoto             |
+| `restore`    | Sincroniza DO remoto PARA o local (espelho bruto) |
+| `backup`     | Sincroniza DO local PARA o remoto (espelho bruto) |
+| `sync`       | Sync seguro de 3 vias com um peer (baseline, conflito aborta, lixeira) |
+| `status`     | Resumo local (baselines/git); com máquina, o plano do peer |
 | `check`      | Verifica SSH e se os caminhos de sync existem |
 | `prepare`    | Cria e configura `/vmrsync` no remoto         |
 | `completion` | Instala completion system-wide (somente root): bash, zsh ou fish |
@@ -212,14 +221,14 @@ A ordem dos argumentos é fixa: `command`, depois `machine`, depois `folder` opc
 
 | Opção                   | Descrição                                                  |
 |-------------------------|------------------------------------------------------------|
-| `--dry-run`             | Exibe o comando rsync sem executá-lo                       |
+| `--dry-run`             | Exibe o comando rsync (restore/backup) ou o plano do sync (sync) sem executar |
 | `--exclude <padrão>`    | Exclui arquivos com o padrão (repetível)                   |
 | `--exclude-from <file>` | Lê padrões de exclusão de um arquivo                       |
 | `--ssh-port <porta>`    | Porta SSH                                                  |
 | `--ssh-key <caminho>`   | Caminho da chave privada SSH                               |
 | `--verbose`             | Habilita saída detalhada do rsync                          |
 | `--quiet`               | Suprime saída de progresso (erros ainda são exibidos)      |
-| `--no-delete`           | Não deleta arquivos no destino                             |
+| `--no-delete`           | Não deleta arquivos no destino / não propaga exclusões no `sync` |
 | `--mirror`              | Espelha o caminho local no remoto em vez de usar /vmrsync  |
 | `--timeout-seconds <n>` | Limite rígido de tempo do rsync em segundos (padrão `7200`; `0` desativa) |
 | `-h`, `--help`, `help`  | Exibe a ajuda (exit 0)                                     |
@@ -246,6 +255,12 @@ vmrsync restore vm21 project1 --ssh-port 2222 --ssh-key ~/.ssh/id_rsa
 
 # Usar modo espelhamento (mesmo caminho no remoto que no local)
 vmrsync backup vm21 project1 --mirror
+
+# Sync multi-máquina seguro com peer ponte (veja "Sync Seguro Multi-Máquina")
+vmrsync sync bridge project1 --dry-run
+vmrsync sync bridge project1
+vmrsync status
+vmrsync status bridge project1
 ```
 
 ### Estrutura de Caminhos
@@ -331,6 +346,65 @@ vmrsync backup vm21 project1 --mirror
 - Ambientes de desenvolvimento que espelham produção
 - Trabalhar com múltiplas VMs idênticas
 - Manter estruturas de diretórios consistentes
+
+### Sync Seguro Multi-Máquina (`sync` e `status`)
+
+`restore` e `backup` são espelhos brutos de mão única: quem roda por último vence, e `--delete` remove tudo que não existe na origem. Use **`sync`** quando a mesma pasta existe em mais de uma máquina ou quando há uma ponte de armazenamento compartilhada.
+
+#### Como o `sync` protege o ambiente
+
+- **Baseline por máquina e peer**: o último estado sincronizado fica local em `$XDG_STATE_HOME/vmrsync/state/`, indexado por peer, raiz remota, raiz local e pasta. A ponte não guarda metadados de estado — é só armazenamento.
+- **Plano de 3 vias**: mudanças locais e mudanças do peer desde o baseline são calculadas separadamente. Só mudanças de um lado propagam.
+- **Conflitos abortam tudo**: se o mesmo caminho mudou nos dois lados desde o baseline (ou um lado mudou enquanto o outro apagou), o `sync` imprime `[CONFLICT] <caminho>: <motivo>` e sai não-zero **sem aplicar nenhuma mudança**, mantendo o baseline antigo.
+- **Primeiro sync é seguro**: sem baseline nada é apagado; caminhos presentes só em um lado são transferidos; caminhos presentes nos dois com conteúdo diferente viram conflito (iguais reconciliam).
+- **Sem `--delete` nas transferências**: listas exatas de caminhos são enviadas com `--files-from --checksum --delay-updates`; exclusões são movimentos separados para a lixeira.
+- **Lixeira**: arquivos sobrescritos e apagados são recuperáveis.
+  - Remota: `<remoteRoot>/.vmrsync-trash/<escopo>/<timestamp UTC>/` (ex.: `/vmrsync/.vmrsync-trash/project1/...`); `--mirror` usa `<localRoot>/.vmrsync-trash/...` no peer. `.vmrsync-trash` é reservado e sempre excluído.
+  - Local: `$XDG_STATE_HOME/vmrsync/trash/<chave>/<timestamp>/`.
+- **Baseline só depois do sucesso**: sync interrompido ou falho mantém o baseline anterior; o próximo run reconcilia o estado parcial com segurança.
+- **`--no-delete`**: pula a propagação de exclusões e mantém essas entradas no baseline, então o próximo sync volta a propor.
+- **`--mirror`** funciona com `sync` para sync direto máquina-a-máquina (mesmo caminho absoluto no peer, sem `/vmrsync`).
+
+#### Fluxo com ponte (PC do trabalho, PC de casa, notebook)
+
+```bash
+# uma vez por peer
+vmrsync prepare bridge
+
+# em cada máquina, antes e depois do trabalho
+vmrsync status bridge project1     # revisar upload/download/exclusões/conflitos
+vmrsync sync bridge project1 --dry-run
+vmrsync sync bridge project1
+
+# visão geral local + estado do git
+vmrsync status
+```
+
+Cada máquina mantém seu próprio baseline com a ponte. Mudanças feitas no PC do trabalho chegam em casa pela ponte; uma máquina que ainda não sincronizou vai baixar essas mudanças em vez de tratá-las como exclusões locais.
+
+#### Fluxo direto entre máquinas
+
+```bash
+vmrsync sync outro-pc project1 --mirror
+```
+
+O peer precisa só de `ssh`, `rsync` e `sha256sum` ou `shasum`; não precisa ter `vmrsync` instalado. As mesmas regras de conflito/lixeira/baseline valem, mas os baselines são mantidos por par de peers.
+
+#### Git, arquivos gerados e `.vmrsyncignore`
+
+- O `sync` sempre ignora `.git/` (metadados git ficam com os remotos git). `restore`/`backup` brutos ainda copiam, a menos que excluído no `.vmrsyncignore`.
+- Mantenha gerados/build/caches fora do sync com `.vmrsyncignore` (ou `--exclude`); caminhos ignorados ficam fora de escopo nos dois lados e nunca geram transferência, exclusão ou conflito.
+- `vmrsync status` mostra um resumo git local para pastas de projeto diretamente sob `$VMRSYNC_PATH` (branch, quantidade alterada, ahead/behind apenas de refs locais, sem fetch).
+
+#### Revisando com `status`
+
+- `vmrsync status` (sem peer): hostname local, raiz de sync, todos os baselines registrados com último sync e mudanças locais pendentes desde ele, além do resumo git.
+- `vmrsync status <peer> [<pasta>]`: roda o scan somente leitura e imprime o plano 3-vias e conflitos sem alterar arquivos, lixeira ou baseline.
+- Perder ou apagar o diretório de baseline equivale a um primeiro sync: nada é apagado, arquivos sobrepostos diferentes viram conflitos.
+
+#### Quando usar restore/backup brutos
+
+Use `restore`/`backup` apenas para cópias de mão única onde você controla uma única fonte da verdade (staging de deploy, espelhar uma VM). Não aponte esses comandos com `--delete` para uma ponte compartilhada que outras máquinas também escrevem.
 
 ### Filtragem Avançada
 
@@ -534,6 +608,7 @@ O modo staging (padrão) usa um destino fixo na próxima máquina (em `/vmrsync`
 - O `vmrsync` passa `--protect-args` ao rsync para evitar problemas de interpretação de argumentos no remoto.
 - O `vmrsync` usa `--mkpath` quando disponível; em versões antigas do rsync faz fallback criando o caminho remoto via SSH no `backup`.
 - `--timeout-seconds` define um limite rígido de tempo do rsync (padrão: 7200 segundos; `0` desativa).
+- As transferências do `sync` usam `--files-from --checksum --delay-updates --backup --backup-dir=<lixeira>` sem `--delete`; diretórios e pastas vazias entram na lista; `-rlptz` preserva permissões/tempos/symlinks sem owner/group.
 
 ## Solução de Problemas
 
@@ -637,15 +712,49 @@ ssh <maquina> "sudo apt-get install rsync"
 #### Deleções Inesperadas de Arquivos
 
 ```bash
-# Sempre teste com dry-run primeiro
+# Prefira o sync seguro de 3 vias para pastas compartilhadas (conflitos abortam, exclusões vão para lixeira)
+vmrsync status <maquina> project1
+vmrsync sync <maquina> project1 --dry-run
+vmrsync sync <maquina> project1 --no-delete   # não propaga exclusões
+
+# Para restore/backup brutos: sempre teste com dry-run primeiro e verifique a direção
 vmrsync backup <maquina> project1 --dry-run --verbose
-
-# Use --no-delete para prevenir deleções
-vmrsync backup <maquina> project1 --no-delete
-
-# Verifique direção
 vmrsync restore <maquina> project1  # Remoto -> Local
 vmrsync backup <maquina> project1  # Local -> Remoto
+```
+
+#### Conflitos de Sync (nada foi aplicado)
+
+```bash
+# Veja o plano exato e os caminhos em conflito
+vmrsync status <peer> project1
+vmrsync sync <peer> project1 --dry-run
+# O comando imprime [CONFLICT] <caminho>: <motivo> e sai não-zero; arquivos e baseline intactos.
+# Resolva cada caminho (deixe os dois lados iguais ou escolha o lado desejado) e rode de novo:
+vmrsync sync <peer> project1
+```
+
+Versões anteriores substituídas ou apagadas pelo `sync` ficam na lixeira:
+
+- Remota: `<remoteRoot>/.vmrsync-trash/<escopo>/<timestamp>/`
+- Local: `$XDG_STATE_HOME/vmrsync/trash/<chave>/<timestamp>/`
+
+#### Ferramenta de Hash Ausente no Peer (`sync`)
+
+O `sync` calcula SHA-256 no peer para candidatos alterados. Se o peer não tem `sha256sum` nem `shasum`, ele para antes de mudar qualquer coisa:
+
+```bash
+ssh <peer> "command -v sha256sum || command -v shasum"
+# Peer Debian/Ubuntu: sudo apt-get install coreutils
+```
+
+#### Resetar um Baseline (equivale a um primeiro sync)
+
+Remover o arquivo de baseline local faz o próximo `sync` tratar o peer como nunca sincronizado: nada é apagado, caminhos exclusivos transferem, arquivos sobrepostos diferentes viram conflito.
+
+```bash
+ls $XDG_STATE_HOME/vmrsync/state/   # padrão ~/.local/state/vmrsync/state/
+vmrsync status                      # mostra Peer/Remote/Local/Folder por baseline
 ```
 
 ### Problemas de Performance
@@ -751,18 +860,21 @@ vmrsync backup <maquina> project1 --verbose > vmrsync.log 2>&1
 | `permission denied` | Chave SSH não configurada | Configure autenticação com chave SSH |
 | `directory does not exist` | Diretório remoto ausente | Execute `vmrsync prepare <maquina>` |
 | `rsync: command not found` | rsync não instalado | Instale rsync no local/remoto |
+| `sha256sum`/`shasum` não encontrado | peer sem ferramenta SHA-256 para `sync` | Instale `coreutils` no peer |
+| `[CONFLICT] ... no changes applied` | mesmo caminho mudou nos dois lados | Resolva os caminhos listados e rode `sync` de novo |
 | `timeout` | Problemas de rede | Verifique conectividade de rede |
 
 ### Melhores Práticas
 
 1. **Sempre teste com --dry-run primeiro**
-2. **Use padrões de exclusão apropriados**
-3. **Backups regulares antes de mudanças importantes**
-4. **Monitore operações de sincronização com --verbose**
-5. **Mantenha chaves SSH seguras (chmod 600)**
-6. **Documente seu workflow de sincronização**
-7. **Teste procedimentos de recuperação de desastres**
-8. **Mantenha software atualizado**
+2. **Use `sync` para pastas multi-máquina/ponte; mantenha `restore`/`backup` para espelhos de mão única**
+3. **Use padrões de exclusão apropriados e `.vmrsyncignore` para arquivos gerados**
+4. **Backups regulares antes de mudanças importantes**
+5. **Monitore operações de sincronização com --verbose**
+6. **Mantenha chaves SSH seguras (chmod 600)**
+7. **Documente seu workflow de sincronização**
+8. **Teste procedimentos de recuperação de desastres**
+9. **Mantenha software atualizado**
 
 ## Recursos Adicionais
 

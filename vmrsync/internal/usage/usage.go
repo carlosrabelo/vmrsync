@@ -20,8 +20,10 @@ Usage:
 Argument order is fixed: command, then machine, then optional folder, then options.
 
 Commands:
-  restore     Sync FROM remote machine TO local machine
-  backup      Sync FROM local machine TO remote machine
+  restore     Sync FROM remote machine TO local machine (raw mirror)
+  backup      Sync FROM local machine TO remote machine (raw mirror)
+  sync        Safe three-way sync with a peer: conflict abort and trash (staging or --mirror)
+  status      Show local baselines/git summary; status <machine> [<folder>] shows the sync plan
   check       Verify SSH connectivity and that sync paths exist
   prepare     Create and configure %s on remote machine (requires sudo)
   completion  Install system-wide shell completion (root only): bash|zsh|fish
@@ -29,19 +31,20 @@ Commands:
   help        Show help (-h, --help)
 
 Options:
-  --dry-run              Print the rsync command that would be executed, without running it
+  --dry-run              Print the rsync command (restore/backup) or preview the sync plan (sync)
   --exclude <pattern>    Exclude files matching pattern (repeatable)
   --exclude-from <file>  Read exclude patterns from file
   --ssh-port <port>      SSH port
   --ssh-key <path>       SSH private key path
   --verbose              Enable verbose output
   --quiet                Suppress progress output (errors still shown)
-  --no-delete            Do not delete files at destination
+  --no-delete            Do not delete files at destination / skip deletion propagation
   --timeout-seconds <n>  Hard timeout for rsync runtime in seconds (0 disables; default: 7200)
   --mirror               Mirror local path on the remote instead of using /vmrsync
 
 Environment Variables:
-  VMRSYNC_PATH   Local sync root (also remote with --mirror; default: $HOME/Sources)
+  VMRSYNC_PATH         Local sync root (also remote with --mirror; default: $HOME/Sources)
+  XDG_STATE_HOME       Base for sync baselines and local trash (default: ~/.local/state)
 
 Exclude files:
   Patterns from .vmrsyncignore in the synced folder are applied automatically.
@@ -49,10 +52,13 @@ Exclude files:
 Examples:
   %s prepare vm21
   %s check vm21 project1
+  %s sync bridge project1
+  %s sync bridge project1 --dry-run
+  %s status
+  %s status bridge project1
   %s restore vm21 project1
-  %s restore vm21 project1 --dry-run
   %s backup vm21 project1 --exclude "*.log" --exclude "node_modules"
   %s backup vm21 project1 --mirror
   %s restore vm21 --ssh-port 2222 --ssh-key ~/.ssh/id_rsa
-`, version.Version, cmd, config.VmrsyncRoot, cmd, cmd, cmd, cmd, cmd, cmd, cmd)
+`, version.Version, cmd, config.VmrsyncRoot, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd)
 }

@@ -770,3 +770,62 @@ func TestShowUsage(t *testing.T) {
 	os.Stdout = orig
 	r.Close()
 }
+
+func TestSyncHostSafetyAndParsing(t *testing.T) {
+	root := t.TempDir()
+	env := "VMRSYNC_PATH=" + root
+	t.Run("sync rejects localhost", func(t *testing.T) {
+		out, code := runBinary([]string{"sync", "localhost", "proj"}, env)
+		if code == 0 || !strings.Contains(out, "security error") {
+			t.Errorf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("status peer rejects localhost", func(t *testing.T) {
+		out, code := runBinary([]string{"status", "localhost"}, env)
+		if code == 0 || !strings.Contains(out, "security error") {
+			t.Errorf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("sync missing machine", func(t *testing.T) {
+		_, code := runBinary([]string{"sync"}, env)
+		if code == 0 {
+			t.Error("expected non-zero exit without machine")
+		}
+	})
+	t.Run("parse sync flags", func(t *testing.T) {
+		cfg := cli.ParseSyncArgs("sync", []string{"vm21", "proj", "--mirror", "--no-delete"})
+		if cfg.Command != "sync" || cfg.Machine != "vm21" || cfg.Folder != "proj" || !cfg.Mirror || !cfg.NoDelete {
+			t.Errorf("ParseSyncArgs = %+v", cfg)
+		}
+	})
+}
+
+func TestStatusLocalBinary(t *testing.T) {
+	root := t.TempDir()
+	xdg := t.TempDir()
+	out, code := runBinary([]string{"status"}, "VMRSYNC_PATH="+root, "XDG_STATE_HOME="+xdg)
+	if code != 0 {
+		t.Fatalf("exit=%d output=%s", code, out)
+	}
+	for _, want := range []string{
+		"Local root:    " + root,
+		"Sync baselines: none",
+		"Git repositories: none",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestHelpListsSyncAndStatus(t *testing.T) {
+	out, code := runBinary([]string{"help"})
+	if code != 0 {
+		t.Fatalf("exit=%d", code)
+	}
+	for _, want := range []string{"  sync ", "  status "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help missing %q:\n%s", want, out)
+		}
+	}
+}

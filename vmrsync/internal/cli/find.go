@@ -2,8 +2,8 @@ package cli
 
 // knownCommands are accepted as the first argv token after the program name.
 var knownCommands = map[string]bool{
-	"restore": true, "backup": true, "prepare": true, "check": true,
-	"version": true, "help": true, "completion": true,
+	"restore": true, "backup": true, "sync": true, "status": true,
+	"prepare": true, "check": true, "version": true, "help": true, "completion": true,
 }
 
 // FindCommand requires the command as the first argument.

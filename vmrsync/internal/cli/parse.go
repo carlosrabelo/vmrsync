@@ -3,6 +3,7 @@ package cli
 import (
 	"flag"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -12,6 +13,28 @@ import (
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/hostcheck"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/usage"
 )
+
+// ParseStatusArgs parses status arguments. Without positional arguments it
+// returns a config for the local overview; with a machine it uses ParseSyncArgs.
+func ParseStatusArgs(args []string) *config.AppConfig {
+	positional, flagTokens, err := argv.SplitArgs(args)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(positional) == 0 && len(flagTokens) > 0 {
+		for _, f := range flagTokens {
+			if f == "-h" || f == "--help" {
+				usage.Print()
+				os.Exit(0)
+			}
+		}
+		log.Fatalf("status without a peer takes no options")
+	}
+	if len(positional) == 0 {
+		return &config.AppConfig{Command: "status"}
+	}
+	return ParseSyncArgs("status", args)
+}
 
 // ParseSyncArgs parses flags and positional args for sync and check commands.
 func ParseSyncArgs(command string, args []string) *config.AppConfig {
