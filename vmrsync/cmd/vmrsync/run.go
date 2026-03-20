@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"strings"
 
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/check"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/cli"
@@ -21,6 +20,13 @@ func isHelpArg(arg string) bool {
 	return arg == "-h" || arg == "--help" || arg == "help"
 }
 
+func commandArgs(flags, rest []string) []string {
+	args := make([]string, 0, len(flags)+len(rest))
+	args = append(args, flags...)
+	args = append(args, rest...)
+	return args
+}
+
 func run(osArgs []string) {
 	if len(osArgs) < 2 {
 		usage.Print()
@@ -32,19 +38,39 @@ func run(osArgs []string) {
 		os.Exit(0)
 	}
 
-	command, rest := cli.FindCommand(osArgs[1:])
+	command, rest, flags, err := cli.FindCommand(osArgs[1:])
+	if err != nil {
+		log.Fatal(err)
+	}
+	if command == "" {
+		if len(flags) > 0 {
+			log.Fatalf("command not specified; options must precede the command")
+		}
+		usage.Print()
+		os.Exit(0)
+	}
+
+	noOptions := func() {
+		if len(flags) > 0 {
+			log.Fatalf("%s takes no options", command)
+		}
+	}
+	args := commandArgs(flags, rest)
 
 	switch command {
 	case "version":
+		noOptions()
 		fmt.Printf("VM RSync v%s\n", version.Version)
 		os.Exit(0)
 	case "help":
+		noOptions()
 		usage.Print()
 		os.Exit(0)
 	case "prepare":
-		prepare.Run(rest)
+		prepare.Run(args)
 		os.Exit(0)
 	case "completion":
+		noOptions()
 		if len(rest) > 0 && isHelpArg(rest[0]) {
 			usage.Print()
 			os.Exit(0)
@@ -57,34 +83,27 @@ func run(osArgs []string) {
 		}
 		os.Exit(0)
 	case "check":
-		check.Run(rest)
+		check.Run(args)
 		os.Exit(0)
 	case "restore", "backup":
-		cfg := cli.ParseSyncArgs(command, rest)
+		cfg := cli.ParseSyncArgs(command, args)
 		rsyncrun.SetupEnvironment(cfg)
 		rsyncrun.RunSync(cfg)
 	case "sync":
-		cfg := cli.ParseSyncArgs(command, rest)
+		cfg := cli.ParseSyncArgs(command, args)
 		rsyncrun.SetupEnvironment(cfg)
 		if err := syncrun.Run(cfg, os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 		os.Exit(0)
 	case "status":
-		cfg := cli.ParseStatusArgs(rest)
+		cfg := cli.ParseStatusArgs(args)
 		rsyncrun.SetupEnvironment(cfg)
 		if err := status.Run(cfg, os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 		os.Exit(0)
 	default:
-		if len(osArgs) > 1 && strings.HasPrefix(osArgs[1], "-") {
-			log.Fatalf("command must be the first argument (got %q); expected: <command> <machine> [<folder>] [options]", osArgs[1])
-		}
-		if len(osArgs) > 1 {
-			log.Fatalf("Invalid command '%s'. Must be 'restore', 'backup', 'sync', 'status', 'prepare', 'check', 'completion', 'version', or 'help'.", osArgs[1])
-		}
-		usage.Print()
-		os.Exit(0)
+		log.Fatalf("Invalid command '%s'. Must be 'restore', 'backup', 'sync', 'status', 'prepare', 'check', 'completion', 'version', or 'help'.", command)
 	}
 }

@@ -17,7 +17,7 @@ Bidirectional file synchronization between a local workspace tree and remote mac
 
 ```bash
 vmrsync prepare bridge
-vmrsync sync bridge project1 --dry-run
+vmrsync --dry-run sync bridge project1
 vmrsync sync bridge project1
 vmrsync status
 vmrsync status bridge project1

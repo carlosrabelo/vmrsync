@@ -77,18 +77,18 @@ Full guides (also on [GitHub Pages](https://carlosrabelo.github.io/vmrsync/)): [
 
 ```bash
 vmrsync prepare bridge               # create /vmrsync on the peer (staging, once per peer)
-vmrsync sync bridge project1 --dry-run
+vmrsync --dry-run sync bridge project1
 vmrsync sync bridge project1         # safe 3-way sync with the bridge (storage only)
 vmrsync status                       # baselines, pending local changes, git summary
 vmrsync status bridge project1       # 3-way plan + conflicts, no changes
-vmrsync sync other-pc project1 --mirror  # direct machine-to-machine (same local path on the peer)
+vmrsync --mirror sync other-pc project1 # direct machine-to-machine (same local path on the peer)
 vmrsync check bridge project1
 vmrsync backup bridge project1       # raw one-way mirror (do not use with shared bridge)
 vmrsync restore bridge project1
 sudo vmrsync completion bash
 ```
 
-Order is fixed: `<command> <machine> [<folder>] [options]`. `status` without a machine is the only invocation without a positional argument.
+Order is fixed: `vmrsync [options] <command> <machine> [<folder>]`. Options are optional and must precede the command; options after the command or between positionals are rejected. `status` without a machine is the only invocation without a positional argument.
 
 Default sync root is `$HOME/Sources` (`VMRSYNC_PATH`). Staging (default) uses `/vmrsync` on the remote; `--mirror` uses the same path on the remote.
 

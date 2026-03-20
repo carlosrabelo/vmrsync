@@ -102,96 +102,154 @@ func TestDryRun(t *testing.T) {
 		wantExit   int
 	}{
 		{
-			name:     "flag before command is rejected",
-			args:     []string{"--dry-run", "restore", "vm21", "project1"},
+			name:     "option after folder is rejected",
+			args:     []string{"restore", "vm21", "project1", "--dry-run"},
 			env:      []string{srcEnv},
-			wantOut:  "command must be the first argument",
+			wantOut:  "options must precede the command",
 			wantExit: 1,
 		},
 		{
-			name:     "folder after options is rejected",
+			name:     "option between positionals is rejected",
 			args:     []string{"restore", "vm21", "--dry-run", "project1"},
 			env:      []string{srcEnv},
-			wantOut:  "unexpected argument",
+			wantOut:  "options must precede the command",
 			wantExit: 1,
 		},
 		{
-			name:    "dry-run shows rsync command",
-			args:    []string{"restore", "vm21", "project1", "--dry-run"},
+			name:    "dry-run before command shows rsync command",
+			args:    []string{"--dry-run", "restore", "vm21", "project1"},
 			env:     []string{srcEnv},
 			wantOut: "rsync -az",
 		},
 		{
-			name:    "ssh port passed to rsync",
-			args:    []string{"restore", "vm21", "project1", "--dry-run", "--ssh-port", "2222"},
+			name:    "ssh port before command passed to rsync",
+			args:    []string{"--dry-run", "--ssh-port", "2222", "restore", "vm21", "project1"},
 			env:     []string{srcEnv},
 			wantOut: "-p 2222",
 		},
 		{
-			name:    "ssh key passed to rsync",
-			args:    []string{"backup", "vm21", "project1", "--dry-run", "--ssh-key", "/tmp/id_rsa"},
+			name:    "ssh key before command passed to rsync",
+			args:    []string{"--dry-run", "--ssh-key", "/tmp/id_rsa", "backup", "vm21", "project1"},
 			env:     []string{srcEnv},
 			wantOut: "-i /tmp/id_rsa",
 		},
 		{
-			name:    "verbose adds -v flag",
-			args:    []string{"restore", "vm21", "project1", "--dry-run", "--verbose"},
+			name:    "verbose before command adds -v flag",
+			args:    []string{"--dry-run", "--verbose", "restore", "vm21", "project1"},
 			env:     []string{srcEnv},
 			wantOut: " -v ",
 		},
 		{
-			name:       "no-delete omits --delete",
-			args:       []string{"backup", "vm21", "project1", "--dry-run", "--no-delete"},
+			name:       "no-delete before command omits --delete",
+			args:       []string{"--dry-run", "--no-delete", "backup", "vm21", "project1"},
 			env:        []string{srcEnv},
 			wantNotOut: "--delete",
 		},
 		{
 			name:    "default includes --delete",
-			args:    []string{"backup", "vm21", "project1", "--dry-run"},
+			args:    []string{"--dry-run", "backup", "vm21", "project1"},
 			env:     []string{srcEnv},
 			wantOut: "--delete",
 		},
 		{
-			name:    "multiple excludes",
-			args:    []string{"backup", "vm21", "project1", "--dry-run", "--exclude", "*.log", "--exclude", "node_modules"},
+			name:    "multiple excludes before command",
+			args:    []string{"--dry-run", "--exclude", "*.log", "--exclude", "node_modules", "backup", "vm21", "project1"},
 			env:     []string{srcEnv},
 			wantOut: "--exclude=node_modules",
 		},
 		{
 			name:    "default uses /vmrsync (no folder)",
-			args:    []string{"restore", "vm21", "--dry-run"},
+			args:    []string{"--dry-run", "restore", "vm21"},
 			env:     []string{srcEnv},
 			wantOut: "vm21:/vmrsync/",
 		},
 		{
 			name:    "default uses /vmrsync (with folder)",
-			args:    []string{"restore", "vm21", "project1", "--dry-run"},
+			args:    []string{"--dry-run", "restore", "vm21", "project1"},
 			env:     []string{srcEnv},
 			wantOut: "vm21:/vmrsync/project1/",
 		},
 		{
-			name:    "mirror flag uses local root",
-			args:    []string{"backup", "vm21", "71", "--dry-run", "--mirror"},
+			name:    "mirror flag before command uses local root",
+			args:    []string{"--dry-run", "--mirror", "backup", "vm21", "71"},
 			env:     []string{srcEnv},
 			wantOut: "vm21:" + tmpSrc + "/71/",
 		},
 		{
 			name:       "mirror does not use /vmrsync",
-			args:       []string{"backup", "vm21", "71", "--dry-run", "--mirror"},
+			args:       []string{"--dry-run", "--mirror", "backup", "vm21", "71"},
 			env:        []string{srcEnv},
 			wantNotOut: "/vmrsync",
 		},
 		{
-			name:    "exclude-from patterns",
-			args:    []string{"backup", "vm21", "project1", "--dry-run", "--exclude-from", filepath.Join(tmpSrc, "patterns.txt")},
+			name:    "exclude-from patterns before command",
+			args:    []string{"--dry-run", "--exclude-from", filepath.Join(tmpSrc, "patterns.txt"), "backup", "vm21", "project1"},
 			env:     []string{srcEnv},
 			wantOut: "--exclude=*.tmp",
 		},
 		{
-			name:    "prepare dry-run",
-			args:    []string{"prepare", "vm21", "--dry-run"},
+			name:    "prepare dry-run before command",
+			args:    []string{"--dry-run", "prepare", "vm21"},
 			env:     []string{"VMRSYNC_SKIP_UID_CHECK=1"},
 			wantOut: "ssh",
+		},
+		{
+			name:     "prepare option after machine is rejected",
+			args:     []string{"prepare", "vm21", "--dry-run"},
+			env:      []string{"VMRSYNC_SKIP_UID_CHECK=1"},
+			wantOut:  "options must precede the command",
+			wantExit: 1,
+		},
+		{
+			name:     "sync option after folder is rejected",
+			args:     []string{"sync", "vm21", "project1", "--dry-run"},
+			env:      []string{srcEnv},
+			wantOut:  "options must precede the command",
+			wantExit: 1,
+		},
+		{
+			name:     "sync option before command reaches hostcheck",
+			args:     []string{"--dry-run", "sync", "localhost", "project1"},
+			env:      []string{srcEnv},
+			wantOut:  "security error",
+			wantExit: 1,
+		},
+		{
+			name:     "status without peer rejects options",
+			args:     []string{"--dry-run", "status"},
+			env:      []string{srcEnv},
+			wantOut:  "status without a peer takes no options",
+			wantExit: 1,
+		},
+		{
+			name:     "version rejects options",
+			args:     []string{"--verbose", "version"},
+			wantOut:  "version takes no options",
+			wantExit: 1,
+		},
+		{
+			name:     "help rejects options",
+			args:     []string{"--verbose", "help"},
+			wantOut:  "help takes no options",
+			wantExit: 1,
+		},
+		{
+			name:     "completion rejects options",
+			args:     []string{"--quiet", "completion", "bash"},
+			wantOut:  "completion takes no options",
+			wantExit: 1,
+		},
+		{
+			name:     "options without command",
+			args:     []string{"--dry-run"},
+			wantOut:  "command not specified",
+			wantExit: 1,
+		},
+		{
+			name:     "unknown command after option",
+			args:     []string{"--verbose", "bogus"},
+			wantOut:  "Invalid command 'bogus'",
+			wantExit: 1,
 		},
 	}
 
@@ -293,10 +351,12 @@ func TestSplitArgs(t *testing.T) {
 		wantErr   bool
 	}{
 		{[]string{"vm21", "project1"}, []string{"vm21", "project1"}, nil, false},
-		{[]string{"vm21", "--dry-run"}, []string{"vm21"}, []string{"--dry-run"}, false},
-		{[]string{"vm21", "project1", "--dry-run"}, []string{"vm21", "project1"}, []string{"--dry-run"}, false},
+		{[]string{"--dry-run", "vm21"}, []string{"vm21"}, []string{"--dry-run"}, false},
+		{[]string{"--exclude", "*.log", "backup", "vm21", "project1"}, []string{"backup", "vm21", "project1"}, []string{"--exclude", "*.log"}, false},
 		{[]string{}, nil, nil, false},
-		{[]string{"vm21", "--dry-run", "project1"}, nil, nil, true},
+		{[]string{"--dry-run"}, nil, []string{"--dry-run"}, false},
+		{[]string{"vm21", "--dry-run"}, nil, nil, true},
+		{[]string{"vm21", "project1", "--dry-run"}, nil, nil, true},
 	}
 	for _, tt := range tests {
 		pos, flags, err := argv.SplitArgs(tt.input)
@@ -344,7 +404,7 @@ func TestExcludeFlags(t *testing.T) {
 
 func TestParseArgs(t *testing.T) {
 	tests := []struct {
-		osArgs       []string
+		args         []string
 		command      string
 		wantMachine  string
 		wantFolder   string
@@ -357,27 +417,27 @@ func TestParseArgs(t *testing.T) {
 		wantMirror   bool
 	}{
 		{
-			osArgs:      []string{"vmrsync", "restore", "vm21"},
+			args:        []string{"vm21"},
 			command:     "restore",
 			wantMachine: "vm21",
 			wantTimeout: 7200,
 		},
 		{
-			osArgs:      []string{"vmrsync", "restore", "vm21", "proj"},
+			args:        []string{"vm21", "proj"},
 			command:     "restore",
 			wantMachine: "vm21",
 			wantFolder:  "proj",
 			wantTimeout: 7200,
 		},
 		{
-			osArgs:      []string{"vmrsync", "restore", "vm21", "--dry-run"},
+			args:        []string{"--dry-run", "vm21"},
 			command:     "restore",
 			wantMachine: "vm21",
 			wantDryRun:  true,
 			wantTimeout: 7200,
 		},
 		{
-			osArgs:      []string{"vmrsync", "backup", "vm21", "proj", "--ssh-port", "2222"},
+			args:        []string{"--ssh-port", "2222", "vm21", "proj"},
 			command:     "backup",
 			wantMachine: "vm21",
 			wantFolder:  "proj",
@@ -385,14 +445,14 @@ func TestParseArgs(t *testing.T) {
 			wantTimeout: 7200,
 		},
 		{
-			osArgs:      []string{"vmrsync", "restore", "vm21", "--ssh-key", "/tmp/id_rsa"},
+			args:        []string{"--ssh-key", "/tmp/id_rsa", "vm21"},
 			command:     "restore",
 			wantMachine: "vm21",
 			wantKey:     "/tmp/id_rsa",
 			wantTimeout: 7200,
 		},
 		{
-			osArgs:       []string{"vmrsync", "restore", "vm21", "--verbose", "--no-delete"},
+			args:         []string{"--verbose", "--no-delete", "vm21"},
 			command:      "restore",
 			wantMachine:  "vm21",
 			wantVerbose:  true,
@@ -400,20 +460,20 @@ func TestParseArgs(t *testing.T) {
 			wantTimeout:  7200,
 		},
 		{
-			osArgs:      []string{"vmrsync", "restore", "vm21", "a/b/c"},
+			args:        []string{"vm21", "a/b/c"},
 			command:     "restore",
 			wantMachine: "vm21",
 			wantFolder:  "a/b/c",
 			wantTimeout: 7200,
 		},
 		{
-			osArgs:      []string{"vmrsync", "backup", "vm21", "--timeout-seconds", "0"},
+			args:        []string{"--timeout-seconds", "0", "vm21"},
 			command:     "backup",
 			wantMachine: "vm21",
 			wantTimeout: 0,
 		},
 		{
-			osArgs:      []string{"vmrsync", "restore", "vm21", "--mirror"},
+			args:        []string{"--mirror", "vm21"},
 			command:     "restore",
 			wantMachine: "vm21",
 			wantMirror:  true,
@@ -422,8 +482,8 @@ func TestParseArgs(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		t.Run(strings.Join(tt.osArgs[2:], " "), func(t *testing.T) {
-			cfg := cli.ParseSyncArgs(tt.command, tt.osArgs[2:])
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			cfg := cli.ParseSyncArgs(tt.command, tt.args)
 			if cfg.Machine != tt.wantMachine {
 				t.Errorf("Machine = %q, want %q", cfg.Machine, tt.wantMachine)
 			}
@@ -531,7 +591,7 @@ func TestRunPrepare(t *testing.T) {
 		}
 		defer rsyncrun.RestoreExecDefaults()
 
-		prepare.Run([]string{"vm21", "--dry-run"})
+		prepare.Run([]string{"--dry-run", "vm21"})
 
 		if called {
 			t.Error("ExecSSH should not be called in dry-run mode")
@@ -546,7 +606,7 @@ func TestRunPrepare(t *testing.T) {
 		}
 		defer rsyncrun.RestoreExecDefaults()
 
-		prepare.Run([]string{"vm21", "--ssh-port", "2222", "--ssh-key", "/tmp/id_rsa"})
+		prepare.Run([]string{"--ssh-port", "2222", "--ssh-key", "/tmp/id_rsa", "vm21"})
 
 		joined := strings.Join(capturedArgs, " ")
 		for _, want := range []string{"-p 2222", "-i /tmp/id_rsa"} {
@@ -793,7 +853,7 @@ func TestSyncHostSafetyAndParsing(t *testing.T) {
 		}
 	})
 	t.Run("parse sync flags", func(t *testing.T) {
-		cfg := cli.ParseSyncArgs("sync", []string{"vm21", "proj", "--mirror", "--no-delete"})
+		cfg := cli.ParseSyncArgs("sync", []string{"--mirror", "--no-delete", "vm21", "proj"})
 		if cfg.Command != "sync" || cfg.Machine != "vm21" || cfg.Folder != "proj" || !cfg.Mirror || !cfg.NoDelete {
 			t.Errorf("ParseSyncArgs = %+v", cfg)
 		}

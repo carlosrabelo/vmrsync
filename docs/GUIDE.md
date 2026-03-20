@@ -135,7 +135,7 @@ ssh user@remote-machine
 
 ```bash
 # Specify port in command
-vmrsync restore vm21 project1 --ssh-port 2222
+vmrsync --ssh-port 2222 restore vm21 project1
 
 # Or configure in ~/.ssh/config
 Host vm21
@@ -182,7 +182,7 @@ vmrsync prepare <machine-name>
 vmrsync prepare vm21
 
 # Preview without executing
-vmrsync prepare vm21 --dry-run
+vmrsync --dry-run prepare vm21
 ```
 
 The prepare command:
@@ -199,10 +199,10 @@ No special setup needed. Just ensure your remote user has write access to the di
 ### Command Syntax
 
 ```
-vmrsync <command> <machine> [<folder>] [options]
+vmrsync [options] <command> <machine> [<folder>]
 ```
 
-Argument order is fixed: `command`, then `machine`, then optional `folder`, then options. Flags before the command or between positionals are rejected.
+Argument order is fixed: optional options first, then `command`, then `machine`, then optional `folder`. Options after the command or between positionals are rejected. `status` without a machine is the only invocation without a positional argument.
 
 ### Commands
 
@@ -246,19 +246,19 @@ vmrsync restore vm21 project1
 vmrsync backup vm21 project1
 
 # Preview without syncing
-vmrsync backup vm21 project1 --dry-run
+vmrsync --dry-run backup vm21 project1
 
 # Exclude files
-vmrsync backup vm21 project1 --exclude "*.log" --exclude "node_modules"
+vmrsync --exclude "*.log" --exclude "node_modules" backup vm21 project1
 
 # Custom SSH options
-vmrsync restore vm21 project1 --ssh-port 2222 --ssh-key ~/.ssh/id_rsa
+vmrsync --ssh-port 2222 --ssh-key ~/.ssh/id_rsa restore vm21 project1
 
 # Use mirror mode (same path on remote as locally)
-vmrsync backup vm21 project1 --mirror
+vmrsync --mirror backup vm21 project1
 
 # Safe multi-machine sync with a bridge peer (see "Safe Multi-Machine Sync")
-vmrsync sync bridge project1 --dry-run
+vmrsync --dry-run sync bridge project1
 vmrsync sync bridge project1
 vmrsync status
 vmrsync status bridge project1
@@ -303,10 +303,10 @@ Always test with `--dry-run` first:
 
 ```bash
 # Test sync from remote to local
-vmrsync restore vm21 project1 --dry-run
+vmrsync --dry-run restore vm21 project1
 
 # Test sync from local to remote
-vmrsync backup vm21 project1 --dry-run
+vmrsync --dry-run backup vm21 project1
 
 # Perform actual sync
 vmrsync restore vm21 project1
@@ -340,7 +340,7 @@ Replicates your local directory structure exactly on the remote machine.
 # Local: /home/user/Sources/project1/
 # Remote: /home/user/Sources/project1/
 
-vmrsync backup vm21 project1 --mirror
+vmrsync --mirror backup vm21 project1
 ```
 
 **Use cases:**
@@ -374,7 +374,7 @@ vmrsync prepare bridge
 
 # on each machine, before and after work
 vmrsync status bridge project1     # review upload/download/delete/conflicts
-vmrsync sync bridge project1 --dry-run
+vmrsync --dry-run sync bridge project1
 vmrsync sync bridge project1
 
 # overall local overview + git state
@@ -386,7 +386,7 @@ Each machine keeps its own baseline with the bridge. Changes made on the work PC
 #### Direct machine-to-machine workflow
 
 ```bash
-vmrsync sync other-pc project1 --mirror
+vmrsync --mirror sync other-pc project1
 ```
 
 The peer only needs `ssh`, `rsync`, and `sha256sum` or `shasum`; it does not need `vmrsync` installed. The same conflict/trash/baseline rules apply, but baselines are kept per peer pair.
@@ -412,45 +412,49 @@ Use `restore`/`backup` only for one-way copies where you control a single source
 #### Multiple Exclude Patterns
 
 ```bash
-vmrsync backup vm21 project1 \
+vmrsync \
   --exclude "*.log" \
   --exclude "*.tmp" \
   --exclude "node_modules/" \
   --exclude ".git/" \
   --exclude "*.pyc" \
-  --exclude "__pycache__/"
+  --exclude "__pycache__/" \
+  backup vm21 project1
 ```
 
 #### Language-Specific Excludes
 
 **JavaScript/Node.js:**
 ```bash
-vmrsync backup vm21 project1 \
+vmrsync \
   --exclude "node_modules/" \
   --exclude "*.log" \
   --exclude ".npm/" \
   --exclude "dist/" \
-  --exclude "build/"
+  --exclude "build/" \
+  backup vm21 project1
 ```
 
 **Python:**
 ```bash
-vmrsync backup vm21 project1 \
+vmrsync \
   --exclude "__pycache__/" \
   --exclude "*.pyc" \
   --exclude "*.pyo" \
   --exclude ".venv/" \
-  --exclude "*.egg-info/"
+  --exclude "*.egg-info/" \
+  backup vm21 project1
 ```
 
 **Go:**
 ```bash
-vmrsync backup vm21 project1 \
+vmrsync \
   --exclude "bin/" \
   --exclude "*.test" \
   --exclude "*.prof" \
   --exclude "vendor/" \
-  --exclude ".go/"
+  --exclude ".go/" \
+  backup vm21 project1
 ```
 
 ### Performance Optimization
@@ -459,13 +463,13 @@ vmrsync backup vm21 project1 \
 
 ```bash
 # Use --no-delete to avoid accidental data loss
-vmrsync backup vm21 project1 --no-delete
+vmrsync --no-delete backup vm21 project1
 
 # Preview what will be synced
-vmrsync backup vm21 project1 --dry-run --verbose
+vmrsync --dry-run --verbose backup vm21 project1
 
 # Sync multiple smaller directories instead of one large one
-vmrsync backup vm21 src --exclude "assets/"
+vmrsync --exclude "assets/" backup vm21 src
 vmrsync backup vm21 assets
 ```
 
@@ -473,15 +477,16 @@ vmrsync backup vm21 assets
 
 **Slow connections:**
 ```bash
-vmrsync restore vm21 project1 \
+vmrsync \
   --exclude "*.log" \
   --exclude "*.tmp" \
-  --exclude "node_modules/"
+  --exclude "node_modules/" \
+  restore vm21 project1
 ```
 
 **Fast local network:**
 ```bash
-vmrsync backup vm21 project1 --verbose
+vmrsync --verbose backup vm21 project1
 ```
 
 ### Automation and Scripts
@@ -494,7 +499,7 @@ Create `.git/hooks/pre-commit`:
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 
 if [ "$BRANCH" = "main" ]; then
-    vmrsync backup vm21 . --exclude ".git/" --exclude "*.log"
+    vmrsync --exclude ".git/" --exclude "*.log" backup vm21 .
 fi
 ```
 
@@ -508,14 +513,14 @@ chmod +x .git/hooks/pre-commit
 Create `.git/hooks/post-commit`:
 ```bash
 #!/bin/bash
-vmrsync backup vm21 . --exclude ".git/"
+vmrsync --exclude ".git/" backup vm21 .
 ```
 
 #### Cron Jobs
 
 ```bash
 # Sync every 15 minutes (quiet for cron)
-*/15 * * * * $HOME/.local/bin/vmrsync restore vm21 project1 --quiet
+*/15 * * * * $HOME/.local/bin/vmrsync --quiet restore vm21 project1
 
 # Sync every hour with logging
 0 * * * * $HOME/.local/bin/vmrsync restore vm21 project1 >> $HOME/vmrsync.log 2>&1
@@ -535,7 +540,7 @@ PROJECT="project1"
 
 for machine in $MACHINES; do
     echo "Syncing to $machine..."
-    vmrsync backup "$machine" "$PROJECT" --exclude "*.log"
+    vmrsync --exclude "*.log" backup "$machine" "$PROJECT"
 done
 ```
 
@@ -562,7 +567,7 @@ DATE=$(date +%Y%m%d_%H%M%S)
 BACKUP_DIR="$HOME/backups/vmrsync/$DATE"
 
 mkdir -p "$BACKUP_DIR"
-vmrsync restore vm21 . --dry-run | tee "$BACKUP_DIR/rsync-preview.log"
+vmrsync --dry-run restore vm21 . | tee "$BACKUP_DIR/rsync-preview.log"
 
 read -p "Proceed with backup? (y/n) " -n 1 -r
 echo
@@ -578,10 +583,10 @@ fi
 
 ```bash
 # Development key
-vmrsync backup dev-server project1 --ssh-key ~/.ssh/id_dev
+vmrsync --ssh-key ~/.ssh/id_dev backup dev-server project1
 
 # Production key
-vmrsync backup prod-server project1 --ssh-key ~/.ssh/id_prod
+vmrsync --ssh-key ~/.ssh/id_prod backup prod-server project1
 ```
 
 #### Network Security
@@ -651,7 +656,7 @@ ssh <machine>
 ssh <machine> "systemctl status ssh"
 
 # Try with custom port
-vmrsync restore <machine> project1 --ssh-port 2222
+vmrsync --ssh-port 2222 restore <machine> project1
 ```
 
 #### Authentication Failed
@@ -668,7 +673,7 @@ chmod 600 ~/.ssh/id_rsa
 ssh-copy-id <machine>
 
 # Specify custom key
-vmrsync restore <machine> project1 --ssh-key ~/.ssh/custom_key
+vmrsync --ssh-key ~/.ssh/custom_key restore <machine> project1
 ```
 
 #### Connection Timeout
@@ -715,11 +720,11 @@ ssh <machine> "sudo apt-get install rsync"
 ```bash
 # Prefer the safe 3-way sync for shared folders (conflicts abort, deletes go to trash)
 vmrsync status <machine> project1
-vmrsync sync <machine> project1 --dry-run
-vmrsync sync <machine> project1 --no-delete   # skip deletion propagation
+vmrsync --dry-run sync <machine> project1
+vmrsync --no-delete sync <machine> project1 # skip deletion propagation
 
 # For raw restore/backup: always test with dry-run first and check direction
-vmrsync backup <machine> project1 --dry-run --verbose
+vmrsync --dry-run --verbose backup <machine> project1
 vmrsync restore <machine> project1  # Remote -> Local
 vmrsync backup <machine> project1  # Local -> Remote
 ```
@@ -729,7 +734,7 @@ vmrsync backup <machine> project1  # Local -> Remote
 ```bash
 # See the exact plan and conflicting paths
 vmrsync status <peer> project1
-vmrsync sync <peer> project1 --dry-run
+vmrsync --dry-run sync <peer> project1
 # The command prints [CONFLICT] <path>: <reason> and exits non-zero; no files or baseline changed.
 # Resolve each path (make both sides equal, or keep the desired side) and rerun:
 vmrsync sync <peer> project1
@@ -764,14 +769,15 @@ vmrsync status                      # shows Peer/Remote/Local/Folder per baselin
 
 ```bash
 # Check what's being transferred
-vmrsync backup <machine> project1 --dry-run --verbose
+vmrsync --dry-run --verbose backup <machine> project1
 
 # Exclude unnecessary files
-vmrsync backup <machine> project1 \
+vmrsync \
   --exclude "*.log" \
   --exclude "*.tmp" \
   --exclude "node_modules/" \
-  --exclude ".git/"
+  --exclude ".git/" \
+  backup <machine> project1
 
 # Sync subdirectories separately
 vmrsync backup <machine> project1/src
@@ -788,10 +794,11 @@ vmrsync backup <machine> project1  # without --verbose
 # Add to crontab: 0 2 * * * vmrsync backup <machine> project1
 
 # Exclude more files
-vmrsync backup <machine> project1 \
+vmrsync \
   --exclude "*.log" \
   --exclude "build/" \
-  --exclude "dist/"
+  --exclude "dist/" \
+  backup <machine> project1
 ```
 
 ### Permission Problems
@@ -817,7 +824,7 @@ vmrsync prepare <machine>
 ssh <machine> "sudo mkdir -p /vmrsync && sudo chown $UID:$(id -g) /vmrsync"
 
 # Or use mirror mode
-vmrsync backup <machine> project1 --mirror
+vmrsync --mirror backup <machine> project1
 ```
 
 ### Getting Help
@@ -839,7 +846,7 @@ ping -c 4 <machine>
 ssh -v <machine> "echo 'SSH connection works'"
 
 # Dry run
-vmrsync backup <machine> project1 --dry-run --verbose
+vmrsync --dry-run --verbose backup <machine> project1
 
 # Environment variables
 echo "VMRSYNC_PATH=$VMRSYNC_PATH"
@@ -849,7 +856,7 @@ echo "VMRSYNC_PATH=$VMRSYNC_PATH"
 
 ```bash
 # Redirect output to log file
-vmrsync backup <machine> project1 --verbose > vmrsync.log 2>&1
+vmrsync --verbose backup <machine> project1 > vmrsync.log 2>&1
 ```
 
 ### Common Error Messages

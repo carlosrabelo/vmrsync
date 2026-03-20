@@ -1,19 +1,17 @@
 package cli
 
-// knownCommands are accepted as the first argv token after the program name.
-var knownCommands = map[string]bool{
-	"restore": true, "backup": true, "sync": true, "status": true,
-	"prepare": true, "check": true, "version": true, "help": true, "completion": true,
-}
+import "github.com/carlosrabelo/vmrsync/vmrsync/internal/argv"
 
-// FindCommand requires the command as the first argument.
-// Returns ("", args) when args is empty or the first token is not a command.
-func FindCommand(args []string) (command string, rest []string) {
-	if len(args) == 0 {
-		return "", args
+// FindCommand splits an invocation into leading options, command, and remaining
+// positionals. Options are only accepted before the command; the command token
+// is returned as-is (even if unknown) so callers can report invalid commands.
+func FindCommand(args []string) (command string, rest []string, flags []string, err error) {
+	positional, flags, err := argv.SplitArgs(args)
+	if err != nil {
+		return "", nil, nil, err
 	}
-	if !knownCommands[args[0]] {
-		return "", args
+	if len(positional) == 0 {
+		return "", nil, flags, nil
 	}
-	return args[0], args[1:]
+	return positional[0], positional[1:], flags, nil
 }

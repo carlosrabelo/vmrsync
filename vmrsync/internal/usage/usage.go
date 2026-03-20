@@ -15,9 +15,11 @@ func Print() {
 	fmt.Printf(`VM RSync v%s - Synchronize files between local and remote machines via rsync
 
 Usage:
-  %s <command> <machine> [<folder>] [options]
+  %s [options] <command> <machine> [<folder>]
 
-Argument order is fixed: command, then machine, then optional folder, then options.
+Argument order is fixed: optional options first, then command, machine, optional folder.
+Options after the command or between positionals are rejected.
+status without a machine is the only invocation with no positional arguments.
 
 Commands:
   restore     Sync FROM remote machine TO local machine (raw mirror)
@@ -53,12 +55,12 @@ Examples:
   %s prepare vm21
   %s check vm21 project1
   %s sync bridge project1
-  %s sync bridge project1 --dry-run
+  %s --dry-run sync bridge project1
   %s status
-  %s status bridge project1
+  %s --dry-run status bridge project1
   %s restore vm21 project1
-  %s backup vm21 project1 --exclude "*.log" --exclude "node_modules"
-  %s backup vm21 project1 --mirror
-  %s restore vm21 --ssh-port 2222 --ssh-key ~/.ssh/id_rsa
+  %s --exclude "*.log" --exclude "node_modules" backup vm21 project1
+  %s --mirror backup vm21 project1
+  %s --ssh-port 2222 --ssh-key ~/.ssh/id_rsa restore vm21
 `, version.Version, cmd, config.VmrsyncRoot, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd)
 }
