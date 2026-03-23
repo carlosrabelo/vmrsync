@@ -4,7 +4,8 @@ set -euo pipefail
 BINARY_NAME="${BINARY_NAME:-vmrsync}"
 PACKAGE_NAME="${PACKAGE_NAME:-$BINARY_NAME}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="$ROOT_DIR/bin/$BINARY_NAME"
+TARGET_DIR="${TARGET_DIR:-$ROOT_DIR/target}"
+SRC="$TARGET_DIR/release/$BINARY_NAME"
 DIST_DIR="$ROOT_DIR/dist"
 STAGE="$DIST_DIR/deb-root"
 
@@ -18,7 +19,7 @@ DESCRIPTION="${DESCRIPTION:-Synchronize files between local and remote hosts via
 
 if [ ! -x "$SRC" ]; then
   echo "error: missing binary: $SRC" >&2
-  echo "hint:  run make build first" >&2
+  echo "hint:  run make build-linux first" >&2
   exit 1
 fi
 
@@ -47,4 +48,4 @@ dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 rm -rf "$STAGE"
 
 echo "Package ready: $OUT"
-echo "Install with: sudo dpkg -i $OUT"
+echo "Install with: make install-system"

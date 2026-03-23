@@ -4,11 +4,12 @@ set -euo pipefail
 BINARY_NAME="${BINARY_NAME:-vmrsync}"
 CMD_PATH="./vmrsync/cmd/${BINARY_NAME}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-
-COMMIT=$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo "unknown")
+TARGET_DIR="${TARGET_DIR:-$ROOT_DIR/target}"
 VERSION_PKG="github.com/carlosrabelo/vmrsync/vmrsync/internal/version"
+VERSION="$(git -C "$ROOT_DIR" describe --tags --always --dirty 2>/dev/null || echo dev)"
+VERSION="${VERSION#v}"
 
-mkdir -p "$ROOT_DIR/bin"
+mkdir -p "$TARGET_DIR/debug"
 cd "$ROOT_DIR"
-go build -ldflags "-X ${VERSION_PKG}.Version=${COMMIT}" -o "$ROOT_DIR/bin/${BINARY_NAME}" "$CMD_PATH"
-echo "Binary ready at: $ROOT_DIR/bin/${BINARY_NAME} (version: ${COMMIT})"
+go build -gcflags="all=-N -l" -ldflags="-X ${VERSION_PKG}.Version=${VERSION}" -o "$TARGET_DIR/debug/${BINARY_NAME}" "$CMD_PATH"
+echo "Debug binary ready at: $TARGET_DIR/debug/${BINARY_NAME} (version: ${VERSION})"

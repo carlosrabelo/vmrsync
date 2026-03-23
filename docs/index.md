@@ -28,9 +28,9 @@ vmrsync status bridge project1
 ```bash
 git clone https://github.com/carlosrabelo/vmrsync.git
 cd vmrsync
-make build
+make build-linux
 make package
-sudo dpkg -i dist/*.deb
+make install-system
 sudo vmrsync completion bash
 ```
 ## Repository

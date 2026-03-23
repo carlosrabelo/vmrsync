@@ -8,21 +8,16 @@ Sincronização bidirecional de arquivos entre uma árvore de trabalho local e m
 
 ## Destaques
 
-- **`vmrsync sync <peer> [<folder>]` seguro de 3 vias**: baseline por máquina e por peer, então a ponte é só armazenamento e o sync direto entre máquinas também funciona
-  - Conflitos abortam o plano inteiro (nada é aplicado); sem sobrescrita silenciosa
-  - O primeiro sync nunca apaga; transferências usam `--files-from --checksum` e nunca `--delete`
-  - Sobrescritas e exclusões vão para a lixeira (remota em `<remoteRoot>/.vmrsync-trash/`, local no estado)
-  - `.git/` e `.vmrsync-trash/` são sempre excluídos do `sync`; use `.vmrsyncignore` para outros gerados/build
-  - `--no-delete` desliga a propagação de exclusões; `--dry-run` mostra as ações planejadas
-- **`vmrsync status`** / **`vmrsync status <peer> [<folder>]`**: baselines conhecidos, mudanças locais pendentes, resumo git por projeto (branch/dirty/ahead-behind) e o plano 3-vias do peer sem aplicar nada (reconciles são contados, não listados)
-- Puxe ou envie para o host remoto com espelhos brutos `vmrsync restore` e `vmrsync backup` (não use em pontes compartilhadas)
-- Inicialize `/vmrsync` no remoto com `vmrsync prepare` (usa `sudo` no remoto)
-- Sincronize para `/vmrsync` no remoto por padrão, ou `--mirror` para usar o mesmo caminho do local
-- Recusa alvos que se resolvem para esta máquina (localhost, loopback, hostname local, IPs locais), inclusive formas `host:porta`
-- Visualize com `--dry-run`, limite o tempo com `--timeout-seconds`, ajuste SSH via `--ssh-port` / `--ssh-key`
-- `--exclude`, `--exclude-from`, `.vmrsyncignore` automático (use para gerados/build), `--no-delete`, `--verbose`, `--quiet`
-- `vmrsync check` verifica SSH e se os caminhos de sync existem antes de sincronizar
-- Completion system-wide via `sudo vmrsync completion bash|zsh|fish`
+- `vmrsync sync <peer> [<folder>]` seguro de 3 vias com baseline por máquina e por peer, suportando tanto pontes de armazenamento quanto sync direto entre máquinas
+- Aborta o plano inteiro em conflitos sem nenhuma alteração, nunca apaga no primeiro sync e move sobrescritas/exclusões para `.vmrsync-trash/` local ou remoto
+- Exclui `.git/` e `.vmrsync-trash/` automaticamente do `sync`, além de suportar `.vmrsyncignore`, `--exclude`, `--exclude-from` e `--no-delete`
+- Inspeciona baselines conhecidos, mudanças locais pendentes, resumo git por projeto e planos 3-vias do peer sem modificar arquivos via `vmrsync status`
+- Puxa ou envia para o host remoto com espelhos brutos `vmrsync restore` e `vmrsync backup` (não use em pontes compartilhadas)
+- Inicializa `/vmrsync` em hosts remotos com `vmrsync prepare` (usa `sudo` no remoto)
+- Sincroniza para `/vmrsync` no remoto por padrão, ou usa `--mirror` para espelhar o caminho local
+- Recusa alvos que se resolvem para a máquina local (localhost, loopback, hostname local, IPs locais), incluindo formas `host:porta`
+- Pré-visualiza com `--dry-run`, limita o tempo com `--timeout-seconds`, ajusta SSH com `--ssh-port` / `--ssh-key` e verifica conectividade com `vmrsync check`
+- Instala shell completion system-wide via `sudo vmrsync completion bash|zsh|fish`
 
 ## Pré-requisitos
 
@@ -39,7 +34,7 @@ Sincronização bidirecional de arquivos entre uma árvore de trabalho local e m
 ```bash
 git clone https://github.com/carlosrabelo/vmrsync.git
 cd vmrsync
-make build
+make build-linux
 ```
 
 Instale em `~/.local/bin` (padrão), ou defina `PREFIX` para um prefixo customizado. Instalação system-wide é via `.deb`:
@@ -48,15 +43,16 @@ Instale em `~/.local/bin` (padrão), ou defina `PREFIX` para um prefixo customiz
 make install
 make uninstall
 make package
-sudo dpkg -i dist/*.deb
+make install-system
+make uninstall-system
 ```
 
 Prefira o `.deb` (binário em `/usr/bin`) antes do completion para o `sudo vmrsync` estar no PATH (`secure_path` costuma omitir `~/.local/bin`):
 
 ```bash
-make build
+make build-linux
 make package
-sudo dpkg -i dist/*.deb
+make install-system
 sudo vmrsync completion bash   # ou zsh / fish
 
 # após instalação local do usuário:
@@ -108,7 +104,7 @@ A raiz padrão é `$HOME/Sources` (`VMRSYNC_PATH`). No modo staging (padrão) o 
 ```
 vmrsync/cmd/vmrsync/   # Ponto de entrada da CLI
 vmrsync/internal/      # cli, config, hostcheck, rsyncrun, inventory, syncstate, syncplan, remote, syncrun, status, completion, …
-bin/                   # Binários compilados (git-ignored)
+target/                  # Saída de build: target/debug/, target/release/ (git-ignored)
 .make/                 # Scripts de build e install
 docs/                  # Guias de uso + GitHub Pages
 ```
@@ -116,13 +112,15 @@ docs/                  # Guias de uso + GitHub Pages
 ## Desenvolvimento
 
 ```bash
-make build           # Compila o binário em bin/vmrsync
-make test            # Executa todos os testes
-make quality         # Formata, vet e lint
-make install         # Instala o binário em ~/.local/bin
-make uninstall       # Remove de ~/.local/bin
-make package         # Gera .deb em dist/ (binário em /usr/bin)
-make deb             # Alias de package
+make build             # Build de debug em target/debug/vmrsync
+make build-linux       # Build de release em target/release/vmrsync
+make test              # Executa todos os testes
+make quality           # Formata, vet e testa
+make install           # Instala o binário em ~/.local/bin
+make uninstall         # Remove de ~/.local/bin
+make package           # Gera .deb em dist/ (binário em /usr/bin)
+make install-system    # Instala o .deb system-wide (dpkg)
+make uninstall-system  # Remove o pacote system-wide
 ```
 
 ## Contribuição

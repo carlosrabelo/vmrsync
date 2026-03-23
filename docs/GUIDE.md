@@ -48,15 +48,15 @@ cd vmrsync
 
 2. **Build and install**
 ```bash
-make build
+make build-linux
 make install         # → ~/.local/bin/vmrsync
 make package         # → dist/*.deb (binary at /usr/bin)
-sudo dpkg -i dist/*.deb
+make install-system  # → sudo dpkg -i dist/*.deb
 ```
 
 3. **Install shell completion** (root only, system-wide under `/usr/local`). Prefer the `.deb` so `sudo vmrsync` is on PATH (`secure_path` often omits `~/.local/bin`):
 ```bash
-make build && make package && sudo dpkg -i dist/*.deb
+make build-linux && make package && make install-system
 sudo vmrsync completion bash
 sudo vmrsync completion zsh
 sudo vmrsync completion fish
@@ -73,10 +73,10 @@ vmrsync version
 ### Manual Installation
 
 ```bash
-make build
-install -D bin/vmrsync $HOME/.local/bin/vmrsync
+make build-linux
+install -D target/release/vmrsync $HOME/.local/bin/vmrsync
 # or system-wide via package:
-# make package && sudo dpkg -i dist/*.deb
+# make package && make install-system
 sudo "$(command -v vmrsync)" completion bash
 ```
 
@@ -84,6 +84,7 @@ sudo "$(command -v vmrsync)" completion bash
 
 ```bash
 make uninstall         # → ~/.local/bin (sudo only if needed)
+make uninstall-system  # → sudo dpkg -r vmrsync
 sudo apt remove vmrsync   # or: sudo dpkg -r vmrsync
 # Completion (if installed):
 sudo rm -f /usr/local/share/bash-completion/completions/vmrsync
