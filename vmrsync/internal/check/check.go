@@ -4,14 +4,16 @@ import (
 	"fmt"
 
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/cli"
+	"github.com/carlosrabelo/vmrsync/vmrsync/internal/roots"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/rsyncrun"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/sshcli"
 )
 
 // Run verifies SSH connectivity and that local/remote sync paths exist.
-func Run(args []string) {
+func Run(args []string, sel *roots.Selection) {
 	cfg := cli.ParseSyncArgs("check", args)
 	rsyncrun.SetupEnvironment(cfg)
+	cli.ApplyRootSelection(cfg, sel)
 
 	sshArgs := append(sshcli.BuildSSHFlags(cfg.SSHPort, cfg.SSHKey), cfg.Machine, "echo ok")
 	if err := rsyncrun.ExecSSHCheck(sshArgs); err != nil {

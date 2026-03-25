@@ -26,6 +26,7 @@ _vmrsync() {
 		case $words[1] in
 		restore|backup|sync|status|check)
 			_arguments \
+				'--root[Select local root]:root:_files' \
 				'--dry-run[Print rsync command without running it]' \
 				'--exclude[Exclude files matching pattern]:pattern:' \
 				'--exclude-from[Read exclude patterns from file]:file:_files' \

@@ -15,8 +15,15 @@ import (
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/usage"
 )
 
-// Run runs the prepare subcommand.
+// Run runs the prepare subcommand using the default local root.
 func Run(args []string) {
+	cfg := &config.AppConfig{}
+	rsyncrun.SetupEnvironment(cfg)
+	RunForRoot(args, config.StagingRoot(cfg.LocalRoot))
+}
+
+// RunForRoot runs prepare against remoteRoot on the selected machine.
+func RunForRoot(args []string, remoteRoot string) {
 	fs := flag.NewFlagSet("vmrsync prepare", flag.ExitOnError)
 	var sshPort string
 	var sshKey string
@@ -52,8 +59,8 @@ func Run(args []string) {
 	if err := hostcheck.EnsureRemoteSSHHost(machine); err != nil {
 		log.Fatal(err)
 	}
-	remoteRoot := config.VmrsyncRoot
-	remoteCmd := fmt.Sprintf("sudo mkdir -p %s && sudo chown %d:%d %s", remoteRoot, uid, gid, remoteRoot)
+	remoteCmd := fmt.Sprintf("sudo mkdir -p %s && sudo chown %d:%d %s",
+		sshcli.ShellQuoteSingle(remoteRoot), uid, gid, sshcli.ShellQuoteSingle(remoteRoot))
 
 	sshArgs := append(sshcli.BuildSSHFlags(sshPort, sshKey), machine, remoteCmd)
 

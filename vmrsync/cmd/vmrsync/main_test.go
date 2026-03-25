@@ -158,16 +158,16 @@ func TestDryRun(t *testing.T) {
 			wantOut: "--exclude=node_modules",
 		},
 		{
-			name:    "default uses /vmrsync (no folder)",
+			name:    "default uses /vmrsync/sources (no folder)",
 			args:    []string{"--dry-run", "restore", "vm21"},
 			env:     []string{srcEnv},
-			wantOut: "vm21:/vmrsync/",
+			wantOut: "vm21:/vmrsync/sources/",
 		},
 		{
-			name:    "default uses /vmrsync (with folder)",
+			name:    "default uses /vmrsync/sources (with folder)",
 			args:    []string{"--dry-run", "restore", "vm21", "project1"},
 			env:     []string{srcEnv},
-			wantOut: "vm21:/vmrsync/project1/",
+			wantOut: "vm21:/vmrsync/sources/project1/",
 		},
 		{
 			name:    "mirror flag before command uses local root",
@@ -270,10 +270,16 @@ func TestDryRun(t *testing.T) {
 }
 
 func TestEffectiveRemoteRoot(t *testing.T) {
-	t.Run("default uses /vmrsync", func(t *testing.T) {
+	t.Run("default uses /vmrsync/basename", func(t *testing.T) {
 		cfg := &config.AppConfig{LocalRoot: "/home/user/Sources"}
-		if got := cfg.EffectiveRemoteRoot(); got != config.VmrsyncRoot {
-			t.Errorf("got %q, want %q", got, config.VmrsyncRoot)
+		if got := cfg.EffectiveRemoteRoot(); got != "/vmrsync/Sources" {
+			t.Errorf("got %q, want /vmrsync/Sources", got)
+		}
+	})
+	t.Run("override wins over derived", func(t *testing.T) {
+		cfg := &config.AppConfig{LocalRoot: "/home/user/Sources1", RemoteRoot: "/vmrsync/custom"}
+		if got := cfg.EffectiveRemoteRoot(); got != "/vmrsync/custom" {
+			t.Errorf("got %q, want /vmrsync/custom", got)
 		}
 	})
 	t.Run("mirror uses local root", func(t *testing.T) {
@@ -306,8 +312,9 @@ func TestRunSyncStaging(t *testing.T) {
 	rsyncrun.RunSync(cfg)
 
 	joined := strings.Join(capturedArgs, " ")
-	if !strings.Contains(joined, "vm21:/vmrsync/71/") {
-		t.Errorf("expected vm21:/vmrsync/71/ in args: %s", joined)
+	wantRemote := fmt.Sprintf("vm21:/vmrsync/%s/71/", filepath.Base(dir))
+	if !strings.Contains(joined, wantRemote) {
+		t.Errorf("expected %q in args: %s", wantRemote, joined)
 	}
 }
 
@@ -559,6 +566,137 @@ func TestCheckRemoteDirExists(t *testing.T) {
 	})
 }
 
+func TestRunPrepareSelectedRemoteRoot(t *testing.T) {
+	t.Setenv("VMRSYNC_SKIP_UID_CHECK", "1")
+	var capturedArgs []string
+	rsyncrun.ExecSSH = func(args []string) error {
+		capturedArgs = args
+		return nil
+	}
+	defer rsyncrun.RestoreExecDefaults()
+
+	prepare.RunForRoot([]string{"vm21"}, "/vmrsync/Sources1")
+
+	joined := strings.Join(capturedArgs, " ")
+	for _, want := range []string{"sudo mkdir -p", "mkdir -p '/vmrsync/Sources1'", "chown ", "'/vmrsync/Sources1'"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in ssh args: %s", want, joined)
+		}
+	}
+}
+
+func TestRootSelectionBinary(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"Sources", "Sources1", "Sources2"} {
+		dir := filepath.Join(home, name, "project1")
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	baseEnv := []string{
+		"HOME=" + home,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"VMRSYNC_SKIP_UID_CHECK=1",
+	}
+
+	t.Run("root 1 dry-run restore", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "1", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code != 0 {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+		for _, want := range []string{
+			filepath.Join(home, "Sources1", "project1"),
+			"vm21:/vmrsync/Sources1/project1/",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output missing %q:\n%s", want, out)
+			}
+		}
+	})
+	t.Run("root 2 mirror uses local absolute path", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "2", "--mirror", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code != 0 {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+		want := "vm21:" + filepath.Join(home, "Sources2", "project1") + "/"
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	})
+	t.Run("root 0 maps to Sources", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "0", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code != 0 || !strings.Contains(out, "vm21:/vmrsync/Sources/project1/") {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("root value Sources1", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "Sources1", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code != 0 || !strings.Contains(out, "vm21:/vmrsync/Sources1/project1/") {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("root equals path", func(t *testing.T) {
+		out, code := runBinary([]string{"--root=" + filepath.Join(home, "Sources2"), "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code != 0 || !strings.Contains(out, "vm21:/vmrsync/Sources2/project1/") {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("short -r s2", func(t *testing.T) {
+		out, code := runBinary([]string{"-r", "2", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code != 0 || !strings.Contains(out, "vmrsync/Sources2/project1/") {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("status without peer uses selected root", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "1", "status"}, baseEnv...)
+		if code != 0 {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+		if !strings.Contains(out, "Local root:    "+filepath.Join(home, "Sources1")) {
+			t.Errorf("status output:\n%s", out)
+		}
+	})
+	t.Run("prepare selected root", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "1", "--dry-run", "prepare", "vm21"}, baseEnv...)
+		if code != 0 {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+		if !strings.Contains(out, "mkdir -p '/vmrsync/Sources1'") {
+			t.Errorf("prepare output:\n%s", out)
+		}
+	})
+	t.Run("two selectors rejected", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "1", "--root", "2", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code == 0 || !strings.Contains(out, "only one root selector is allowed") {
+			t.Errorf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("root missing value rejected", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code == 0 || !strings.Contains(out, "--root requires a value") {
+			t.Errorf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("version rejects root selector", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "1", "version"}, baseEnv...)
+		if code == 0 || !strings.Contains(out, "version takes no options") {
+			t.Errorf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("status without peer rejects extra options with selector", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "1", "--dry-run", "status"}, baseEnv...)
+		if code == 0 || !strings.Contains(out, "status without a peer takes no options") {
+			t.Errorf("exit=%d output=%s", code, out)
+		}
+	})
+	t.Run("removed shorthand flag rejected", func(t *testing.T) {
+		out, code := runBinary([]string{"--s1", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code == 0 || !strings.Contains(out, "flag provided but not defined") {
+			t.Errorf("exit=%d output=%s", code, out)
+		}
+	})
+}
+
 func TestRunPrepare(t *testing.T) {
 	t.Setenv("VMRSYNC_SKIP_UID_CHECK", "1")
 
@@ -663,7 +801,7 @@ func TestRunSyncRestore(t *testing.T) {
 	rsyncrun.RunSync(cfg)
 
 	joined := strings.Join(capturedArgs, " ")
-	wantRemote := "vm21:/vmrsync/proj/"
+	wantRemote := fmt.Sprintf("vm21:/vmrsync/%s/proj/", filepath.Base(dir))
 	for _, want := range []string{wantRemote, "--delete"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("expected %q in rsync args: %s", want, joined)
@@ -692,7 +830,7 @@ func TestRunSyncBackup(t *testing.T) {
 	}
 	rsyncrun.RunSync(cfg)
 
-	wantRemote := "vm21:/vmrsync/proj/"
+	wantRemote := fmt.Sprintf("vm21:/vmrsync/%s/proj/", filepath.Base(dir))
 	if !strings.Contains(strings.Join(capturedArgs, " "), wantRemote) {
 		t.Errorf("expected %q in rsync args: %v", wantRemote, capturedArgs)
 	}

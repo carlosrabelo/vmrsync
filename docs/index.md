@@ -18,9 +18,10 @@ Bidirectional file synchronization between a local workspace tree and remote mac
 ```bash
 vmrsync prepare bridge
 vmrsync --dry-run sync bridge project1
+vmrsync --root 1 --dry-run sync bridge project1   # ~/Sources1 -> /vmrsync/Sources1
 vmrsync sync bridge project1
 vmrsync status
-vmrsync status bridge project1
+vmrsync --root 2 status bridge project1
 ```
 
 ## Quick install
@@ -29,8 +30,7 @@ vmrsync status bridge project1
 git clone https://github.com/carlosrabelo/vmrsync.git
 cd vmrsync
 make build-linux
-make package
-make install-system
+make install-system   # or: make package && sudo dpkg -i dist/*.deb
 sudo vmrsync completion bash
 ```
 ## Repository

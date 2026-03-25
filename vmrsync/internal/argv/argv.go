@@ -8,6 +8,7 @@ import (
 // ValueFlags lists flags that consume the next argument as their value.
 var ValueFlags = map[string]bool{
 	"exclude": true, "exclude-from": true, "ssh-port": true, "ssh-key": true, "timeout-seconds": true,
+	"root": true, "r": true,
 }
 
 // SplitArgs separates leading options from positional arguments. Options must

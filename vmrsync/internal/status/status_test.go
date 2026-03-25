@@ -46,7 +46,7 @@ func TestRun_localOverviewWithBaselineAndGit(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(proj, "a.txt"), "changed content longer", 0644)
 
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	last := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	if err := syncstate.Save(key, &syncstate.State{
 		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync",
@@ -168,12 +168,12 @@ func TestRun_peerStatusShowsPlanAndConflictsWithoutApplying(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "Sources")
 	proj := filepath.Join(root, "proj")
 	writeFile(t, filepath.Join(proj, "a.txt"), "local", 0644)
 	writeFile(t, filepath.Join(proj, "same.txt"), "local version", 0644)
 
-	rsyncrun.ExecSSHCheck = statusFakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = statusFakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error {
 		t.Fatalf("status must not call ssh mutations: %v", args)
 		return nil
@@ -217,7 +217,7 @@ func TestRun_peerStatusShowsPlanAndConflictsWithoutApplying(t *testing.T) {
 			t.Errorf("output missing %q:\n%s", want, got)
 		}
 	}
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	if _, exists, err := syncstate.Load(key); err != nil || exists {
 		t.Fatalf("status must not save baseline (exists=%v err=%v)", exists, err)
 	}

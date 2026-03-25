@@ -50,6 +50,15 @@ func baseConfig(root, folder string) *config.AppConfig {
 	}
 }
 
+func newLocalRoot(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "Sources")
+	if err := os.MkdirAll(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
 func writeFile(t *testing.T, path, content string, mode os.FileMode) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -65,14 +74,14 @@ func TestRun_dryRunPlanAndNoSideEffects(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	writeFile(t, filepath.Join(proj, "local.txt"), "local", 0644)
 	writeFile(t, filepath.Join(proj, "ign.tmp"), "ignored", 0644)
 	writeFile(t, filepath.Join(proj, "ign.log"), "log", 0644)
 	writeFile(t, filepath.Join(proj, ".vmrsyncignore"), "*.tmp\n*.log\n", 0644)
 
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error {
 		t.Fatalf("ExecSSH must not run in dry-run: %v", args)
 		return nil
@@ -121,7 +130,7 @@ func TestRun_dryRunPlanAndNoSideEffects(t *testing.T) {
 		t.Errorf("ignored files leaked into plan:\n%s", got)
 	}
 	joinedList := strings.Join(listArgs, " ")
-	for _, want := range []string{"--exclude=*.tmp", "--exclude=*.log", "--exclude=/.vmrsync-trash/", "bridge:/vmrsync/proj/"} {
+	for _, want := range []string{"--exclude=*.tmp", "--exclude=*.log", "--exclude=/.vmrsync-trash/", "bridge:/vmrsync/Sources/proj/"} {
 		if !strings.Contains(joinedList, want) {
 			t.Errorf("remote list args missing %q: %s", want, joinedList)
 		}
@@ -130,7 +139,7 @@ func TestRun_dryRunPlanAndNoSideEffects(t *testing.T) {
 		t.Errorf("hash script missing remote.txt:\n%s", hashScript)
 	}
 
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	if _, exists, err := syncstate.Load(key); err != nil || exists {
 		t.Fatalf("dry-run must not save baseline (exists=%v, err=%v)", exists, err)
 	}
@@ -141,11 +150,11 @@ func TestRun_uploadsFirstSyncWithTrashArgsAndBaseline(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	writeFile(t, filepath.Join(proj, "a.txt"), "hello", 0644)
 
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": false})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": false})
 	var mkdirArgs []string
 	rsyncrun.ExecSSH = func(args []string) error {
 		mkdirArgs = append([]string(nil), args...)
@@ -180,14 +189,14 @@ func TestRun_uploadsFirstSyncWithTrashArgsAndBaseline(t *testing.T) {
 	if err := Run(cfg, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(mkdirArgs) == 0 || mkdirArgs[len(mkdirArgs)-1] != sshcli.MkdirPCommand("/vmrsync/proj") {
+	if len(mkdirArgs) == 0 || mkdirArgs[len(mkdirArgs)-1] != sshcli.MkdirPCommand("/vmrsync/Sources/proj") {
 		t.Errorf("mkdir args = %v", mkdirArgs)
 	}
 	joined := strings.Join(gotArgs, " ")
 	for _, want := range []string{
 		"-rlptz", "--protect-args", "--checksum", "--delay-updates", "--backup",
-		"--backup-dir=/vmrsync/.vmrsync-trash/proj/",
-		"bridge:/vmrsync/proj/",
+		"--backup-dir=/vmrsync/Sources/.vmrsync-trash/proj/",
+		"bridge:/vmrsync/Sources/proj/",
 		filepath.ToSlash(proj) + "/",
 	} {
 		if !strings.Contains(joined, want) {
@@ -201,7 +210,7 @@ func TestRun_uploadsFirstSyncWithTrashArgsAndBaseline(t *testing.T) {
 		t.Errorf("files-from list = %q, want %q", gotList, "./a.txt\n")
 	}
 
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	st, exists, err := syncstate.Load(key)
 	if err != nil || !exists {
 		t.Fatalf("baseline should exist after success (exists=%v err=%v)", exists, err)
@@ -226,10 +235,10 @@ func TestRun_downloadCreatesMissingLocalFolder(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj") // does not exist locally
 
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error { return nil }
 	remoteHash := strings.Repeat("c", 64)
 	remote.ExecRsyncOutput = func(ctx context.Context, args []string) ([]byte, error) {
@@ -261,10 +270,10 @@ func TestRun_downloadCreatesMissingLocalFolder(t *testing.T) {
 	}
 	joined := strings.Join(gotArgs, " ")
 	for _, want := range []string{
-		"bridge:/vmrsync/proj/",
+		"bridge:/vmrsync/Sources/proj/",
 		strings.TrimRight(proj, "/") + "/",
 		"--backup-dir=" + filepath.Dir(func() string {
-			d, _ := syncstate.TrashDir(syncstate.Key("bridge", "/vmrsync", root, "proj"))
+			d, _ := syncstate.TrashDir(syncstate.Key("bridge", "/vmrsync/Sources", root, "proj"))
 			return d
 		}()),
 	} {
@@ -272,7 +281,7 @@ func TestRun_downloadCreatesMissingLocalFolder(t *testing.T) {
 			t.Errorf("download args missing %q: %s", want, joined)
 		}
 	}
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	st, exists, err := syncstate.Load(key)
 	if err != nil || !exists {
 		t.Fatalf("baseline exists=%v err=%v", exists, err)
@@ -287,11 +296,11 @@ func TestRun_conflictAbortsBeforeChanges(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	writeFile(t, filepath.Join(proj, "same.txt"), "local version", 0644)
 
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error {
 		t.Fatalf("ExecSSH must not run on conflict: %v", args)
 		return nil
@@ -316,7 +325,7 @@ func TestRun_conflictAbortsBeforeChanges(t *testing.T) {
 	if !strings.Contains(out.String(), "[CONFLICT] same.txt:") {
 		t.Errorf("output missing conflict:\n%s", out.String())
 	}
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	if _, exists, lerr := syncstate.Load(key); lerr != nil || exists {
 		t.Fatalf("baseline must not be saved on conflict (exists=%v err=%v)", exists, lerr)
 	}
@@ -327,7 +336,7 @@ func TestRun_deleteRemoteToTrash(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	if err := os.MkdirAll(proj, 0755); err != nil {
 		t.Fatal(err)
@@ -336,10 +345,10 @@ func TestRun_deleteRemoteToTrash(t *testing.T) {
 	ts := time.Date(2026, 12, 24, 14, 19, 7, 0, time.Local)
 	listLine := "-rw-r--r--              4 2026/12/24 14:19:07 gone.txt\n"
 	hash := strings.Repeat("a", 64)
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	oldTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	base := &syncstate.State{
-		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync",
+		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync/Sources",
 		LocalRoot: root, Folder: "proj", LastSync: oldTime,
 		Entries: inventory.Snapshot{
 			"gone.txt": {Kind: inventory.KindFile, Mode: 0644, Size: 4, MTime: ts.Unix(), Hash: hash},
@@ -349,7 +358,7 @@ func TestRun_deleteRemoteToTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error { return nil }
 	rsyncrun.ExecRsync = func(ctx context.Context, args []string) error {
 		t.Fatalf("no transfer expected: %v", args)
@@ -373,10 +382,10 @@ func TestRun_deleteRemoteToTrash(t *testing.T) {
 	if err := Run(cfg, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(trashScript, "mv '/vmrsync/proj/gone.txt' '/vmrsync/.vmrsync-trash/proj/") {
+	if !strings.Contains(trashScript, "mv '/vmrsync/Sources/proj/gone.txt' '/vmrsync/Sources/.vmrsync-trash/proj/") {
 		t.Errorf("trash script:\n%s", trashScript)
 	}
-	if !strings.Contains(out.String(), "Trash (remote): /vmrsync/.vmrsync-trash/proj/") {
+	if !strings.Contains(out.String(), "Trash (remote): /vmrsync/Sources/.vmrsync-trash/proj/") {
 		t.Errorf("output missing remote trash path:\n%s", out.String())
 	}
 	st, exists, err := syncstate.Load(key)
@@ -396,7 +405,7 @@ func TestRun_deleteLocalToLocalTrash(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	writeFile(t, filepath.Join(proj, "old.txt"), "old content", 0644)
 
@@ -404,15 +413,15 @@ func TestRun_deleteLocalToLocalTrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	if err := syncstate.Save(key, &syncstate.State{
-		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync",
+		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync/Sources",
 		LocalRoot: root, Folder: "proj", LastSync: time.Unix(1, 0).UTC(), Entries: snap,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error { return nil }
 	rsyncrun.ExecRsync = func(ctx context.Context, args []string) error {
 		t.Fatalf("no transfer expected: %v", args)
@@ -461,17 +470,17 @@ func TestRun_failureKeepsOldBaseline(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	if err := os.MkdirAll(proj, 0755); err != nil {
 		t.Fatal(err)
 	}
 
 	ts := time.Date(2026, 12, 24, 14, 19, 7, 0, time.Local)
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	oldTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	oldState := &syncstate.State{
-		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync",
+		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync/Sources",
 		LocalRoot: root, Folder: "proj", LastSync: oldTime,
 		Entries: inventory.Snapshot{
 			"gone.txt": {Kind: inventory.KindFile, Mode: 0644, Size: 4, MTime: ts.Unix(), Hash: strings.Repeat("a", 64)},
@@ -481,7 +490,7 @@ func TestRun_failureKeepsOldBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error { return nil }
 	rsyncrun.ExecRsync = func(ctx context.Context, args []string) error { return nil }
 	remote.ExecRsyncOutput = func(ctx context.Context, args []string) ([]byte, error) {
@@ -514,16 +523,16 @@ func TestRun_noDeleteKeepsBaselineEntry(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	if err := os.MkdirAll(proj, 0755); err != nil {
 		t.Fatal(err)
 	}
 	ts := time.Date(2026, 12, 24, 14, 19, 7, 0, time.Local)
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	oldTime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err := syncstate.Save(key, &syncstate.State{
-		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync",
+		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync/Sources",
 		LocalRoot: root, Folder: "proj", LastSync: oldTime,
 		Entries: inventory.Snapshot{
 			"gone.txt": {Kind: inventory.KindFile, Mode: 0644, Size: 4, MTime: ts.Unix(), Hash: strings.Repeat("a", 64)},
@@ -532,7 +541,7 @@ func TestRun_noDeleteKeepsBaselineEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error {
 		t.Fatalf("no ssh expected with --no-delete: %v", args)
 		return nil
@@ -572,11 +581,11 @@ func TestRun_gitExcludedFromSync(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	writeFile(t, filepath.Join(proj, ".git", "config"), "git metadata", 0644)
 	writeFile(t, filepath.Join(proj, "a.txt"), "real work", 0644)
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": true})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
 	rsyncrun.ExecSSH = func(args []string) error { return nil }
 	rsyncrun.ExecRsync = func(ctx context.Context, args []string) error { return nil }
 	var listArgs []string
@@ -610,7 +619,7 @@ func TestPrintPlan_omitsReconcileDetails(t *testing.T) {
 	insp := &Inspection{
 		Folder:     "proj",
 		LocalPath:  "/local/proj",
-		RemotePath: "/vmrsync/proj",
+		RemotePath: "/vmrsync/Sources/proj",
 		Plan: syncplan.Result{
 			Reconciles: []syncplan.Op{{Path: "same.txt"}},
 		},
@@ -631,20 +640,20 @@ func TestStoredExcludesReused(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	writeFile(t, filepath.Join(proj, "a.log"), "log", 0644)
 	writeFile(t, filepath.Join(proj, "a.txt"), "txt", 0644)
 
-	key := syncstate.Key("bridge", "/vmrsync", root, "proj")
+	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
 	if err := syncstate.Save(key, &syncstate.State{
-		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync",
+		Version: syncstate.Version, Machine: "bridge", RemoteRoot: "/vmrsync/Sources",
 		LocalRoot: root, Folder: "proj", LastSync: time.Unix(1, 0).UTC(),
 		Excludes: []string{"*.log"}, Entries: inventory.Snapshot{},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync": true, "/vmrsync/proj": false})
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": false})
 	rsyncrun.ExecSSH = func(args []string) error { return nil }
 	rsyncrun.ExecRsync = func(ctx context.Context, args []string) error { return nil }
 	remote.ExecRsyncOutput = func(ctx context.Context, args []string) ([]byte, error) { return nil, nil }
@@ -669,7 +678,7 @@ func TestRun_mirrorModePaths(t *testing.T) {
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
 
-	root := t.TempDir()
+	root := newLocalRoot(t)
 	proj := filepath.Join(root, "proj")
 	writeFile(t, filepath.Join(proj, "a.txt"), "local", 0644)
 

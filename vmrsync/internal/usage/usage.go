@@ -27,12 +27,13 @@ Commands:
   sync        Safe three-way sync with a peer: conflict abort and trash (staging or --mirror)
   status      Show local baselines/git summary; status <machine> [<folder>] shows the sync plan
   check       Verify SSH connectivity and that sync paths exist
-  prepare     Create and configure %s on remote machine (requires sudo)
+  prepare     Create and configure %s/<root> on remote machine (requires sudo)
   completion  Install system-wide shell completion (root only): bash|zsh|fish
   version     Show version information
   help        Show help (-h, --help)
 
 Options:
+  --root <n|name|path>   Select local root (0=Sources, 1=Sources1, 2=Sources2; name/path)
   --dry-run              Print the rsync command (restore/backup) or preview the sync plan (sync)
   --exclude <pattern>    Exclude files matching pattern (repeatable)
   --exclude-from <file>  Read exclude patterns from file
@@ -42,25 +43,31 @@ Options:
   --quiet                Suppress progress output (errors still shown)
   --no-delete            Do not delete files at destination / skip deletion propagation
   --timeout-seconds <n>  Hard timeout for rsync runtime in seconds (0 disables; default: 7200)
-  --mirror               Mirror local path on the remote instead of using /vmrsync
+  --mirror               Mirror local path on the remote instead of using staging root
 
 Environment Variables:
   VMRSYNC_PATH         Local sync root (also remote with --mirror; default: $HOME/Sources)
   XDG_STATE_HOME       Base for sync baselines and local trash (default: ~/.local/state)
+  XDG_CONFIG_HOME      Base for optional vmrsync/roots.json presets (default: ~/.config)
+
+Staging root:
+  /vmrsync/<basename of local root> (e.g. ~/Sources -> /vmrsync/Sources, ~/Sources1 -> /vmrsync/Sources1)
 
 Exclude files:
   Patterns from .vmrsyncignore in the synced folder are applied automatically.
 
 Examples:
   %s prepare vm21
+  %s --root 1 prepare vm21
   %s check vm21 project1
   %s sync bridge project1
   %s --dry-run sync bridge project1
+  %s --root 1 --dry-run sync bridge project1
   %s status
-  %s --dry-run status bridge project1
+  %s --root 2 status bridge project1
   %s restore vm21 project1
   %s --exclude "*.log" --exclude "node_modules" backup vm21 project1
   %s --mirror backup vm21 project1
   %s --ssh-port 2222 --ssh-key ~/.ssh/id_rsa restore vm21
-`, version.Version, cmd, config.VmrsyncRoot, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd)
+`, version.Version, cmd, config.VmrsyncRoot, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd)
 }

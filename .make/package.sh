@@ -9,9 +9,7 @@ SRC="$TARGET_DIR/release/$BINARY_NAME"
 DIST_DIR="$ROOT_DIR/dist"
 STAGE="$DIST_DIR/deb-root"
 
-VERSION="${VERSION:-$(git -C "$ROOT_DIR" describe --tags --always --dirty 2>/dev/null || echo 0.0.0)}"
-# Debian versions cannot have a leading "v".
-VERSION="${VERSION#v}"
+VERSION="${VERSION:-$("$ROOT_DIR/.make/version.sh")}"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 MAINTAINER="${MAINTAINER:-$(git -C "$ROOT_DIR" config user.email 2>/dev/null || echo unknown@localhost)}"
 MAINTAINER_NAME="${MAINTAINER_NAME:-$(git -C "$ROOT_DIR" config user.name 2>/dev/null || echo Unknown)}"
@@ -48,4 +46,4 @@ dpkg-deb --root-owner-group --build "$STAGE" "$OUT"
 rm -rf "$STAGE"
 
 echo "Package ready: $OUT"
-echo "Install with: make install-system"
+echo "Install manually with: sudo dpkg -i $OUT"

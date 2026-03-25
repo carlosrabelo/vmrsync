@@ -15,7 +15,7 @@ _vmrsync_completion() {
         --ssh-port)
             return
             ;;
-        --ssh-key)
+        --ssh-key|--root|-r)
             _filedir
             return
             ;;
@@ -36,7 +36,7 @@ _vmrsync_completion() {
         return
     fi
 
-    COMPREPLY=($(compgen -W "--dry-run --exclude --exclude-from --ssh-port --ssh-key --verbose --quiet --no-delete --mirror --timeout-seconds" -- "${cur}"))
+    COMPREPLY=($(compgen -W "--root --dry-run --exclude --exclude-from --ssh-port --ssh-key --verbose --quiet --no-delete --mirror --timeout-seconds" -- "${cur}"))
 }
 
 complete -F _vmrsync_completion vmrsync

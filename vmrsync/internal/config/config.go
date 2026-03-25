@@ -1,8 +1,12 @@
 package config
 
-import "strings"
+import (
+	"path"
+	"path/filepath"
+	"strings"
+)
 
-// VmrsyncRoot is the default remote staging directory.
+// VmrsyncRoot is the remote staging parent directory.
 const VmrsyncRoot = "/vmrsync"
 
 // AppConfig stores the configuration for a sync operation.
@@ -22,16 +26,35 @@ type AppConfig struct {
 	// 0 disables the timeout.
 	TimeoutSeconds int
 	LocalRoot      string
-	Mirror         bool // when true, remote uses the local path instead of /vmrsync
+	// RemoteRoot overrides the derived staging root when non-empty.
+	RemoteRoot string
+	Mirror     bool // when true, remote uses the local path instead of staging
+}
+
+// StagingRoot returns /vmrsync/<basename of localRoot>.
+func StagingRoot(localRoot string) string {
+	clean := filepath.Clean(strings.TrimSpace(localRoot))
+	if clean == "" || clean == "." || clean == string(filepath.Separator) {
+		return VmrsyncRoot
+	}
+	base := filepath.Base(clean)
+	if base == "" || base == "." || base == ".." || base == string(filepath.Separator) {
+		return VmrsyncRoot
+	}
+	return path.Join(VmrsyncRoot, base)
 }
 
 // EffectiveRemoteRoot returns the remote root to use:
-// default → /vmrsync; --mirror → the local root exactly.
+// --mirror → the local root exactly; explicit override → that path;
+// default staging → /vmrsync/<basename(localRoot)>.
 func (c *AppConfig) EffectiveRemoteRoot() string {
 	if c.Mirror {
 		return c.LocalRoot
 	}
-	return VmrsyncRoot
+	if c.RemoteRoot != "" {
+		return c.RemoteRoot
+	}
+	return StagingRoot(c.LocalRoot)
 }
 
 // ExcludeFlags is a flag.Value that supports multiple --exclude flags.

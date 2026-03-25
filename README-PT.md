@@ -13,8 +13,9 @@ Sincronização bidirecional de arquivos entre uma árvore de trabalho local e m
 - Exclui `.git/` e `.vmrsync-trash/` automaticamente do `sync`, além de suportar `.vmrsyncignore`, `--exclude`, `--exclude-from` e `--no-delete`
 - Inspeciona baselines conhecidos, mudanças locais pendentes, resumo git por projeto e planos 3-vias do peer sem modificar arquivos via `vmrsync status`
 - Puxa ou envia para o host remoto com espelhos brutos `vmrsync restore` e `vmrsync backup` (não use em pontes compartilhadas)
-- Inicializa `/vmrsync` em hosts remotos com `vmrsync prepare` (usa `sudo` no remoto)
-- Sincroniza para `/vmrsync` no remoto por padrão, ou usa `--mirror` para espelhar o caminho local
+- Inicializa a raiz de staging `/vmrsync/<basename da raiz local>` em hosts remotos com `vmrsync prepare` (usa `sudo` no remoto)
+- Alterne entre raízes locais com `--root <n|nome|pasta>` (`0` → `~/Sources`, `1` → `~/Sources1`, `2` → `~/Sources2`); presets opcionais em `~/.config/vmrsync/roots.json`
+- Staging mapeia `~/Sources` → `/vmrsync/Sources`, `~/Sources1` → `/vmrsync/Sources1`, etc.; use `--mirror` para espelhar o caminho local
 - Recusa alvos que se resolvem para a máquina local (localhost, loopback, hostname local, IPs locais), incluindo formas `host:porta`
 - Pré-visualiza com `--dry-run`, limita o tempo com `--timeout-seconds`, ajusta SSH com `--ssh-port` / `--ssh-key` e verifica conectividade com `vmrsync check`
 - Instala shell completion system-wide via `sudo vmrsync completion bash|zsh|fish`
@@ -37,22 +38,21 @@ cd vmrsync
 make build-linux
 ```
 
-Instale em `~/.local/bin` (padrão), ou defina `PREFIX` para um prefixo customizado. Instalação system-wide é via `.deb`:
+Instale em `~/.local/bin` (padrão), defina `PREFIX` para um prefixo customizado ou instale em `/usr/local/bin` com `make install-system` (`sudo` só se necessário). Também é possível gerar um `.deb` em `dist/` para instalação manual via `dpkg`:
 
 ```bash
 make install
 make uninstall
-make package
-make install-system
-make uninstall-system
+make install-system     # Instala o binário em /usr/local/bin (sudo só se necessário)
+make uninstall-system   # Remove de /usr/local/bin (sudo só se necessário)
+make package            # Gera .deb em dist/ — instale manualmente: sudo dpkg -i dist/*.deb
 ```
 
-Prefira o `.deb` (binário em `/usr/bin`) antes do completion para o `sudo vmrsync` estar no PATH (`secure_path` costuma omitir `~/.local/bin`):
+Instale system-wide (`/usr/local/bin` via `make install-system`, ou `/usr/bin` via instalação manual do `.deb`) antes do completion para o `sudo vmrsync` estar no PATH (`secure_path` costuma omitir `~/.local/bin`):
 
 ```bash
 make build-linux
-make package
-make install-system
+make install-system            # ou: make package && sudo dpkg -i dist/*.deb
 sudo vmrsync completion bash   # ou zsh / fish
 
 # após instalação local do usuário:
@@ -72,11 +72,13 @@ go install github.com/carlosrabelo/vmrsync/vmrsync/cmd/vmrsync@latest
 Guias completos (também em [GitHub Pages](https://carlosrabelo.github.io/vmrsync/)): [User Guide](docs/GUIDE.md) · [Guia de Uso](docs/GUIDE-PT.md)
 
 ```bash
-vmrsync prepare bridge               # cria /vmrsync no peer (staging, uma vez por peer)
+vmrsync prepare bridge               # cria /vmrsync/Sources no peer (staging, uma vez por raiz)
+vmrsync --root 1 prepare bridge          # cria /vmrsync/Sources1
 vmrsync --dry-run sync bridge project1
+vmrsync --root 1 --dry-run sync bridge project1   # local ~/Sources1 -> /vmrsync/Sources1
 vmrsync sync bridge project1         # sync seguro de 3 vias com a ponte (só armazenamento)
 vmrsync status                       # baselines, mudanças locais pendentes, resumo git
-vmrsync status bridge project1       # plano 3-vias + conflitos, sem mudanças
+vmrsync --root 2 status bridge project1  # plano 3-vias + conflitos para ~/Sources2, sem mudanças
 vmrsync --mirror sync outro-pc project1 # direto máquina-a-máquina (mesmo caminho local no peer)
 vmrsync check bridge project1
 vmrsync backup bridge project1       # espelho bruto de mão única (não use em ponte compartilhada)
@@ -86,15 +88,17 @@ sudo vmrsync completion bash
 
 Ordem fixa dos argumentos: `vmrsync [options] <command> <machine> [<folder>]`. As opções são opcionais e devem preceder o comando; opções depois do comando ou entre argumentos posicionais são rejeitadas. `status` sem máquina é a única invocação sem argumento posicional.
 
-A raiz padrão é `$HOME/Sources` (`VMRSYNC_PATH`). No modo staging (padrão) o remoto usa `/vmrsync`; com `--mirror` o remoto usa o mesmo caminho.
+A raiz padrão é `$HOME/Sources` (`VMRSYNC_PATH`). No modo staging (padrão) o remoto usa `/vmrsync/<basename da raiz local>` (ex.: `/vmrsync/Sources`, `/vmrsync/Sources1`); com `--mirror` o remoto usa o mesmo caminho. Seletores de raiz (`--root <n|nome|pasta>`, `-r`) sobrescrevem a raiz local por invocação.
 
 ## Configuração
 
 | Variável / flag | Padrão | Descrição |
 |-----------------|--------|-----------|
 | `VMRSYNC_PATH` | `$HOME/Sources` | Raiz de sync local (também remota com `--mirror`) |
+| `--root <n\|nome\|pasta>`, `-r` | — | Seleciona a raiz local; `0` → `~/Sources`, `1` → `~/Sources1`, `2` → `~/Sources2` |
 | `XDG_STATE_HOME` | `~/.local/state` | Base dos baselines (`vmrsync/state/`) e lixeira local (`vmrsync/trash/`) |
-| `--mirror` | off | Espelha o caminho local no remoto em vez de `/vmrsync` |
+| `XDG_CONFIG_HOME/vmrsync/roots.json` | ausente | Presets nomeados opcionais (`local`, `remote` opcional) |
+| `--mirror` | off | Espelha o caminho local no remoto em vez de `/vmrsync/<basename>` |
 | `--timeout-seconds` | `7200` | Limite rígido do rsync (`0` desativa) |
 | `.vmrsyncignore` | — | Padrões de exclusão carregados automaticamente |
 | `.vmrsync-trash` | reservado | Raiz oculta de lixeira no peer; sempre excluída e rejeitada como nome de pasta |
@@ -103,7 +107,7 @@ A raiz padrão é `$HOME/Sources` (`VMRSYNC_PATH`). No modo staging (padrão) o 
 
 ```
 vmrsync/cmd/vmrsync/   # Ponto de entrada da CLI
-vmrsync/internal/      # cli, config, hostcheck, rsyncrun, inventory, syncstate, syncplan, remote, syncrun, status, completion, …
+vmrsync/internal/      # cli, config, roots, hostcheck, rsyncrun, inventory, syncstate, syncplan, remote, syncrun, status, completion, …
 target/                  # Saída de build: target/debug/, target/release/ (git-ignored)
 .make/                 # Scripts de build e install
 docs/                  # Guias de uso + GitHub Pages
@@ -118,9 +122,9 @@ make test              # Executa todos os testes
 make quality           # Formata, vet e testa
 make install           # Instala o binário em ~/.local/bin
 make uninstall         # Remove de ~/.local/bin
+make install-system    # Instala o binário em /usr/local/bin
+make uninstall-system  # Remove de /usr/local/bin
 make package           # Gera .deb em dist/ (binário em /usr/bin)
-make install-system    # Instala o .deb system-wide (dpkg)
-make uninstall-system  # Remove o pacote system-wide
 ```
 
 ## Contribuição

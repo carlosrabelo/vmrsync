@@ -8,7 +8,9 @@ import (
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/check"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/cli"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/completion"
+	"github.com/carlosrabelo/vmrsync/vmrsync/internal/config"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/prepare"
+	"github.com/carlosrabelo/vmrsync/vmrsync/internal/roots"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/rsyncrun"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/status"
 	"github.com/carlosrabelo/vmrsync/vmrsync/internal/syncrun"
@@ -27,6 +29,18 @@ func commandArgs(flags, rest []string) []string {
 	return args
 }
 
+func prepareRemoteRoot(sel *roots.Selection) string {
+	if sel != nil {
+		if sel.Remote != "" {
+			return sel.Remote
+		}
+		return config.StagingRoot(sel.Local)
+	}
+	cfg := &config.AppConfig{}
+	rsyncrun.SetupEnvironment(cfg)
+	return config.StagingRoot(cfg.LocalRoot)
+}
+
 func run(osArgs []string) {
 	if len(osArgs) < 2 {
 		usage.Print()
@@ -42,8 +56,13 @@ func run(osArgs []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	selection, remainingFlags, err := cli.SplitRootOptions(flags)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	if command == "" {
-		if len(flags) > 0 {
+		if len(remainingFlags) > 0 || selection != nil {
 			log.Fatalf("command not specified; options must precede the command")
 		}
 		usage.Print()
@@ -51,11 +70,11 @@ func run(osArgs []string) {
 	}
 
 	noOptions := func() {
-		if len(flags) > 0 {
+		if len(remainingFlags) > 0 || selection != nil {
 			log.Fatalf("%s takes no options", command)
 		}
 	}
-	args := commandArgs(flags, rest)
+	args := commandArgs(remainingFlags, rest)
 
 	switch command {
 	case "version":
@@ -67,7 +86,7 @@ func run(osArgs []string) {
 		usage.Print()
 		os.Exit(0)
 	case "prepare":
-		prepare.Run(args)
+		prepare.RunForRoot(args, prepareRemoteRoot(selection))
 		os.Exit(0)
 	case "completion":
 		noOptions()
@@ -83,15 +102,17 @@ func run(osArgs []string) {
 		}
 		os.Exit(0)
 	case "check":
-		check.Run(args)
+		check.Run(args, selection)
 		os.Exit(0)
 	case "restore", "backup":
 		cfg := cli.ParseSyncArgs(command, args)
 		rsyncrun.SetupEnvironment(cfg)
+		cli.ApplyRootSelection(cfg, selection)
 		rsyncrun.RunSync(cfg)
 	case "sync":
 		cfg := cli.ParseSyncArgs(command, args)
 		rsyncrun.SetupEnvironment(cfg)
+		cli.ApplyRootSelection(cfg, selection)
 		if err := syncrun.Run(cfg, os.Stdout); err != nil {
 			log.Fatal(err)
 		}
@@ -99,6 +120,7 @@ func run(osArgs []string) {
 	case "status":
 		cfg := cli.ParseStatusArgs(args)
 		rsyncrun.SetupEnvironment(cfg)
+		cli.ApplyRootSelection(cfg, selection)
 		if err := status.Run(cfg, os.Stdout); err != nil {
 			log.Fatal(err)
 		}

@@ -15,7 +15,7 @@ user_home() {
   echo "${HOME}"
 }
 
-# PREFIX=… → custom prefix; else ~/.local/bin (system-wide via .deb — see skeleton-deb)
+# PREFIX=… → custom prefix; else ~/.local/bin (system-wide: make install-system → /usr/local/bin)
 if [ -n "${PREFIX:-}" ]; then
   INSTALL_DIR="${PREFIX%/}/bin"
 else

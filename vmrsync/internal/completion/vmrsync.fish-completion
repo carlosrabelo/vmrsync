@@ -10,6 +10,7 @@ complete -c vmrsync -n __fish_use_subcommand -a completion -d 'Install shell com
 complete -c vmrsync -n __fish_use_subcommand -a version -d 'Show version'
 complete -c vmrsync -n __fish_use_subcommand -a help -d 'Show help'
 
+complete -c vmrsync -n '__fish_seen_subcommand_from restore backup sync status check' -l root -r -d 'Select local root'
 complete -c vmrsync -n '__fish_seen_subcommand_from restore backup sync status check' -l dry-run -d 'Print rsync command or preview sync plan'
 complete -c vmrsync -n '__fish_seen_subcommand_from restore backup sync status check' -l exclude -r -d 'Exclude files matching pattern'
 complete -c vmrsync -n '__fish_seen_subcommand_from restore backup sync status check' -l exclude-from -r -F -d 'Read exclude patterns from file'
