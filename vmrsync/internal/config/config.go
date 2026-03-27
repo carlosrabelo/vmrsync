@@ -26,9 +26,9 @@ type AppConfig struct {
 	// 0 disables the timeout.
 	TimeoutSeconds int
 	LocalRoot      string
-	// RemoteRoot overrides the derived staging root when non-empty.
+	// RemoteRoot overrides the derived staging root when non-empty and Staging is true.
 	RemoteRoot string
-	Mirror     bool // when true, remote uses the local path instead of staging
+	Staging    bool // when true, remote uses staging root (/vmrsync/<basename> or RemoteRoot) instead of LocalRoot
 }
 
 // StagingRoot returns /vmrsync/<basename of localRoot>.
@@ -45,16 +45,16 @@ func StagingRoot(localRoot string) string {
 }
 
 // EffectiveRemoteRoot returns the remote root to use:
-// --mirror → the local root exactly; explicit override → that path;
-// default staging → /vmrsync/<basename(localRoot)>.
+// default (direct) -> LocalRoot;
+// --staging -> RemoteRoot override if non-empty, otherwise /vmrsync/<basename(LocalRoot)>.
 func (c *AppConfig) EffectiveRemoteRoot() string {
-	if c.Mirror {
-		return c.LocalRoot
+	if c.Staging {
+		if c.RemoteRoot != "" {
+			return c.RemoteRoot
+		}
+		return StagingRoot(c.LocalRoot)
 	}
-	if c.RemoteRoot != "" {
-		return c.RemoteRoot
-	}
-	return StagingRoot(c.LocalRoot)
+	return c.LocalRoot
 }
 
 // ExcludeFlags is a flag.Value that supports multiple --exclude flags.

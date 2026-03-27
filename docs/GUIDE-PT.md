@@ -97,7 +97,7 @@ rm -f ~/.local/share/bash-completion/completions/vmrsync
 
 ### Variáveis de Ambiente
 
-**VMRSYNC_PATH** - Diretório raiz de sincronização local (também usado no remoto com `--mirror`)
+**VMRSYNC_PATH** - Diretório raiz de sincronização local (também usado no remoto por padrão)
 
 ```bash
 # Definir raiz de sincronização personalizada
@@ -121,25 +121,26 @@ Padrão: `$HOME/Sources`
 Alterne raízes locais por invocação; opções vão antes do comando:
 
 ```bash
-vmrsync --root 0 --dry-run sync bridge project1      # ~/Sources   -> /vmrsync/Sources
-vmrsync --root 1 --dry-run sync bridge project1     # ~/Sources1  -> /vmrsync/Sources1
-vmrsync --root 2 --dry-run sync bridge project1     # ~/Sources2  -> /vmrsync/Sources2
-vmrsync --root Sources1 sync bridge project1    # $HOME/Sources1
-vmrsync --root ~/Outro sync bridge project1     # caminho arbitrário
-vmrsync -r 1 status                         # forma curta
+vmrsync --root 0 --dry-run sync outro-pc project1           # ~/Sources  -> ~/Sources
+vmrsync --root 1 --dry-run sync outro-pc project1           # ~/Sources1 -> ~/Sources1
+vmrsync --root 1 --staging --dry-run sync bridge project1   # ~/Sources1 -> /vmrsync/Sources1
+vmrsync --root 2 --staging --dry-run sync bridge project1   # ~/Sources2 -> /vmrsync/Sources2
+vmrsync --root Sources1 sync outro-pc project1              # $HOME/Sources1
+vmrsync --root ~/Outro sync outro-pc project1               # caminho arbitrário
+vmrsync -r 1 status                                         # forma curta
 ```
 
 - Aliases numéricos: `--root 0` → `~/Sources`; `--root 1` → `~/Sources1`; `--root 2` → `~/Sources2`; `--root N` → `~/SourcesN`.
 - `--root <n|nome|pasta>` resolve um número (`0`/`1`/`2`…), um caminho (`~/`, `/`, `.`), um diretório em `$HOME` ou um preset configurado.
-- Presets opcionais em `$XDG_CONFIG_HOME/vmrsync/roots.json` (padrão `~/.config/vmrsync/roots.json`) definem nomes e remotos customizados:
+- Presets opcionais em `$XDG_CONFIG_HOME/vmrsync/roots.json` (padrão `~/.config/vmrsync/roots.json`) definem nomes e remotos customizados para `--staging` e `prepare`:
   ```json
   {
     "work": {"local": "~/Sources1", "remote": "/vmrsync/custom"}
   }
   ```
-  Depois `vmrsync --root work sync bridge project1`; sem `remote`, staging usa `/vmrsync/<basename(local)>`.
-- A raiz de staging é sempre `/vmrsync/<basename da raiz local>` (`~/Sources` → `/vmrsync/Sources`); `--mirror` usa o caminho absoluto local no peer.
-- Dados antigos em `/vmrsync/<pasta>` (layout legado) não são lidos nem tocados; o primeiro sync na nova raiz é seguro (sem exclusões). Para manter o mapa legado, use `"remote": "/vmrsync"` em um preset.
+  Depois `vmrsync --root work --staging sync bridge project1`; sem `remote`, staging usa `/vmrsync/<basename(local)>`. No modo direto (padrão), `remote` é ignorado e o peer usa o caminho absoluto local.
+- O modo padrão usa o caminho absoluto local no peer; com `--staging`, a raiz de staging é `/vmrsync/<basename da raiz local>` (`~/Sources` → `/vmrsync/Sources`).
+- Dados antigos em `/vmrsync/<pasta>` (layout legado) não são lidos nem tocados; o primeiro sync na nova raiz é seguro (sem exclusões). Para manter o mapa legado com `--staging`, use `"remote": "/vmrsync"` em um preset.
 
 ### Configuração SSH
 
@@ -195,31 +196,31 @@ vmrsync backup vm22 project2
 
 ### Preparando Máquinas Remotas
 
-#### Modo Staging (Padrão)
+#### Modo Direto (Padrão)
 
-Configuração necessária para usar a raiz de staging derivada (`/vmrsync/Sources` para `~/Sources`, `/vmrsync/Sources1` para `~/Sources1`):
+Nenhuma configuração especial necessária. Apenas certifique-se que seu usuário remoto tem acesso de escrita aos diretórios que deseja sincronizar (correspondendo ao seu caminho absoluto local).
+
+#### Modo Staging (`--staging`)
+
+Configuração necessária para usar a raiz de staging derivada (`/vmrsync/Sources` para `~/Sources`, `/vmrsync/Sources1` para `~/Sources1`) em um servidor intermediário:
 
 ```bash
-# Configurar máquina remota para a raiz padrão/selecionada (requer sudo no remoto)
+# Configurar servidor intermediário para a raiz padrão/selecionada (requer sudo no remoto)
 vmrsync prepare <nome-da-maquina>
 vmrsync --root 1 prepare <nome-da-maquina>
 
 # Exemplos
-vmrsync prepare vm21
-vmrsync --root 1 prepare vm21
+vmrsync prepare bridge
+vmrsync --root 1 prepare bridge
 
 # Visualizar sem executar
-vmrsync --dry-run prepare vm21
+vmrsync --dry-run prepare bridge
 ```
 
 O comando prepare:
-- Cria `/vmrsync/<basename da raiz local>` na máquina remota
+- Cria `/vmrsync/<basename da raiz local>` (ou o `remote` do preset) na máquina remota
 - Define a propriedade para corresponder ao seu UID local
 - Verifica se o diretório está pronto para sincronização
-
-#### Modo Espelhamento (`--mirror`)
-
-Nenhuma configuração especial necessária. Apenas certifique-se que seu usuário remoto tem acesso de escrita aos diretórios que deseja sincronizar.
 
 ## Uso Básico
 
@@ -258,7 +259,7 @@ A ordem dos argumentos é fixa: opções opcionais primeiro, depois `command`, d
 | `--verbose`             | Habilita saída detalhada do rsync                          |
 | `--quiet`               | Suprime saída de progresso (erros ainda são exibidos)      |
 | `--no-delete`           | Não deleta arquivos no destino / não propaga exclusões no `sync` |
-| `--mirror`              | Espelha o caminho local no remoto em vez de usar a raiz de staging |
+| `--staging`             | Usa a raiz de staging (`/vmrsync/<basename>`) em um servidor intermediário em vez de espelhar o caminho local |
 | `--timeout-seconds <n>` | Limite rígido de tempo do rsync em segundos (padrão `7200`; `0` desativa) |
 | `-h`, `--help`, `help`  | Exibe a ajuda (exit 0)                                     |
 
@@ -282,29 +283,31 @@ vmrsync --exclude "*.log" --exclude "node_modules" backup vm21 project1
 # Opções SSH personalizadas
 vmrsync --ssh-port 2222 --ssh-key ~/.ssh/id_rsa restore vm21 project1
 
-# Usar modo espelhamento (mesmo caminho no remoto que no local)
-vmrsync --mirror backup vm21 project1
+# Usar modo staging (/vmrsync/<basename> em servidor intermediário)
+vmrsync --staging backup bridge project1
 
-# Sync multi-máquina seguro com peer ponte (veja "Sync Seguro Multi-Máquina")
-vmrsync --dry-run sync bridge project1
-vmrsync --root 1 --dry-run sync bridge project1
-vmrsync sync bridge project1
+# Sync multi-máquina seguro: direto por padrão, ou com peer ponte usando --staging
+vmrsync --dry-run sync outro-pc project1
+vmrsync sync outro-pc project1
+vmrsync --staging --dry-run sync bridge project1
+vmrsync --root 1 --staging --dry-run sync bridge project1
+vmrsync --staging sync bridge project1
 vmrsync status
-vmrsync status bridge project1
+vmrsync --staging status bridge project1
 ```
 
 ### Estrutura de Caminhos
 
-**Modo staging (padrão):**
+**Modo direto (padrão):**
+```
+Local:  $VMRSYNC_PATH/[pasta]/   →   Remoto: $VMRSYNC_PATH/[pasta]/
+```
+
+**Modo staging (`--staging`):**
 ```
 Local:  $VMRSYNC_PATH/[pasta]/   →   Remoto: /vmrsync/<basename de $VMRSYNC_PATH>/[pasta]/
 ```
 Exemplos: `~/Sources` → `/vmrsync/Sources`; `--root 1` (`~/Sources1`) → `/vmrsync/Sources1`.
-
-**Modo espelhamento (--mirror):**
-```
-Local:  $VMRSYNC_PATH/[pasta]/   →   Remoto: $VMRSYNC_PATH/[pasta]/
-```
 
 Se nenhuma pasta for especificada, toda a raiz é sincronizada.
 
@@ -346,41 +349,42 @@ vmrsync restore vm21 project1
 
 ### Modos de Sincronização
 
-#### Modo Staging (Padrão)
+#### Modo Direto (Padrão)
 
-Sincroniza tudo para `/vmrsync/<basename da raiz local>` (ex.: `/vmrsync/Sources`).
-
-```bash
-# Local: /home/user/Sources/project1/
-# Remoto: /vmrsync/Sources/project1/
-
-vmrsync backup vm21 project1
-
-# Com --root 1 (local /home/user/Sources1)
-# Remoto: /vmrsync/Sources1/project1/
-vmrsync --root 1 backup vm21 project1
-```
-
-**Casos de uso:**
-- Ambiente de teste centralizado
-- Workspace compartilhado entre membros da equipe
-- Staging temporário antes do deployment
-
-#### Modo Espelhamento (`--mirror`)
-
-Replica sua estrutura de diretórios local exatamente na máquina remota.
+Replica sua estrutura de diretórios local diretamente na máquina remota.
 
 ```bash
 # Local: /home/user/Sources/project1/
 # Remoto: /home/user/Sources/project1/
 
-vmrsync --mirror backup vm21 project1
+vmrsync backup vm21 project1
 ```
 
 **Casos de uso:**
+- Sincronização direta máquina-a-máquina
 - Ambientes de desenvolvimento que espelham produção
 - Trabalhar com múltiplas VMs idênticas
-- Manter estruturas de diretórios consistentes
+
+#### Modo Staging (`--staging`)
+
+Sincroniza tudo para `/vmrsync/<basename da raiz local>` (ex.: `/vmrsync/Sources`) em um servidor intermediário.
+
+```bash
+# Local: /home/user/Sources/project1/
+# Remoto: /vmrsync/Sources/project1/
+
+vmrsync --staging backup bridge project1
+
+# Com --root 1 (local /home/user/Sources1)
+# Remoto: /vmrsync/Sources1/project1/
+vmrsync --root 1 --staging backup bridge project1
+```
+
+**Casos de uso:**
+- Ponte intermediária de armazenamento entre máquinas
+- Ambiente de teste centralizado
+- Workspace compartilhado entre membros da equipe
+- Staging temporário antes do deployment
 
 ### Sync Seguro Multi-Máquina (`sync` e `status`)
 
@@ -394,11 +398,11 @@ vmrsync --mirror backup vm21 project1
 - **Primeiro sync é seguro**: sem baseline nada é apagado; caminhos presentes só em um lado são transferidos; caminhos presentes nos dois com conteúdo diferente viram conflito (iguais reconciliam).
 - **Sem `--delete` nas transferências**: listas exatas de caminhos são enviadas com `--files-from --checksum --delay-updates`; exclusões são movimentos separados para a lixeira.
 - **Lixeira**: arquivos sobrescritos e apagados são recuperáveis.
-  - Remota: `<remoteRoot>/.vmrsync-trash/<escopo>/<timestamp UTC>/` (ex.: `/vmrsync/Sources/.vmrsync-trash/project1/...`); `--mirror` usa `<localRoot>/.vmrsync-trash/...` no peer. `.vmrsync-trash` é reservado e sempre excluído.
+  - Remota: `<remoteRoot>/.vmrsync-trash/<escopo>/<timestamp UTC>/` (padrão `<localRoot>/.vmrsync-trash/project1/...`; com `--staging`, `/vmrsync/Sources/.vmrsync-trash/project1/...`). `.vmrsync-trash` é reservado e sempre excluído.
   - Local: `$XDG_STATE_HOME/vmrsync/trash/<chave>/<timestamp>/`.
 - **Baseline só depois do sucesso**: sync interrompido ou falho mantém o baseline anterior; o próximo run reconcilia o estado parcial com segurança.
 - **`--no-delete`**: pula a propagação de exclusões e mantém essas entradas no baseline, então o próximo sync volta a propor.
-- **`--mirror`** funciona com `sync` para sync direto máquina-a-máquina (mesmo caminho absoluto no peer, sem `/vmrsync`).
+- **`--staging`** funciona com `sync` ao sincronizar por meio de um servidor ponte intermediário (em `/vmrsync/<basename>` ou `remote` do preset).
 
 #### Fluxo com ponte (PC do trabalho, PC de casa, notebook)
 
@@ -408,13 +412,13 @@ vmrsync prepare bridge
 vmrsync --root 1 prepare bridge
 
 # em cada máquina, antes e depois do trabalho
-vmrsync status bridge project1     # revisar upload/download/exclusões/conflitos
-vmrsync --dry-run sync bridge project1
-vmrsync sync bridge project1
+vmrsync --staging status bridge project1     # revisar upload/download/exclusões/conflitos
+vmrsync --staging --dry-run sync bridge project1
+vmrsync --staging sync bridge project1
 
 # raízes locais alternativas
-vmrsync --root 1 --dry-run sync bridge project1
-vmrsync --root 2 --mirror sync bridge project1
+vmrsync --root 1 --staging --dry-run sync bridge project1
+vmrsync --root 2 --staging sync bridge project1
 
 # visão geral local + estado do git
 vmrsync status
@@ -423,12 +427,12 @@ vmrsync --root 1 status
 
 Cada máquina mantém seu próprio baseline com a ponte. Mudanças feitas no PC do trabalho chegam em casa pela ponte; uma máquina que ainda não sincronizou vai baixar essas mudanças em vez de tratá-las como exclusões locais.
 
-Nota de migração: o layout antigo de staging `/vmrsync/<pasta>` (antes do staging por raiz) não é lido nem apagado. O primeiro sync em `/vmrsync/Sources` é um primeiro sync seguro; para reaproveitar o mapa legado, defina um preset com `"remote": "/vmrsync"`.
+Nota de migração: o modo direto agora é o padrão e `--mirror` foi removido em favor de `--staging`. Baselines existentes continuam compatíveis porque cada chave inclui `(machine, remoteRoot, localRoot, folder)`. O layout antigo de staging `/vmrsync/<pasta>` (antes do staging por raiz) não é lido nem apagado; para reaproveitar o mapa legado com `--staging`, defina um preset com `"remote": "/vmrsync"`.
 
 #### Fluxo direto entre máquinas
 
 ```bash
-vmrsync --mirror sync outro-pc project1
+vmrsync sync outro-pc project1
 ```
 
 O peer precisa só de `ssh`, `rsync` e `sha256sum` ou `shasum`; não precisa ter `vmrsync` instalado. As mesmas regras de conflito/lixeira/baseline valem, mas os baselines são mantidos por par de peers.
@@ -595,7 +599,7 @@ PROJECT="project1"
 
 for machine in $MACHINES; do
     echo "Executando testes em $machine..."
-    ssh "$machine" "cd /vmrsync/Sources/$PROJECT && make test"
+    ssh "$machine" "cd ~/Sources/$PROJECT && make test"
 done
 ```
 
@@ -647,7 +651,7 @@ Use um **hostname/IP remoto real** como argumento `machine` (não `localhost`). 
 vmrsync backup minha-vm project1
 ```
 
-O modo staging (padrão) usa um destino fixo na próxima máquina (em `/vmrsync/<basename da raiz local>` após `vmrsync prepare`). Para o mesmo caminho absoluto do local, use **`--mirror`** — as mesmas regras de segurança do host ainda valem.
+O modo direto (padrão) usa o **mesmo caminho absoluto do local** na máquina remota. Para uma árvore intermediária de staging (em `/vmrsync/<basename da raiz local>` após `vmrsync prepare`), use **`--staging`** — as mesmas regras de segurança do host ainda valem.
 
 #### Notas de robustez do rsync
 
@@ -736,12 +740,12 @@ vmrsync restore 192.168.1.100 project1
 #### Diretório Não Existe
 
 ```bash
-# Para modo staging (padrão), prepare a raiz selecionada para este comando
+# Para modo direto (padrão), criar manualmente
+ssh <maquina> "mkdir -p $HOME/Sources/project1"
+
+# Para modo staging (--staging), prepare a raiz selecionada para este comando
 vmrsync prepare <maquina>
 vmrsync --root 1 prepare <maquina>
-
-# Para modo espelhamento, criar manualmente
-ssh <maquina> "mkdir -p $HOME/Sources/project1"
 
 # Verificar se diretório existe
 ssh <maquina> "ls -la $HOME/Sources/"
@@ -863,11 +867,11 @@ vmrsync prepare <maquina>
 #### Erro de Sudo Requerido
 
 ```bash
-# Execute prepare manualmente
+# Execute prepare manualmente (para --staging)
 ssh <maquina> "sudo mkdir -p '/vmrsync/Sources' && sudo chown $UID:$(id -g) '/vmrsync/Sources'"
 
-# Ou use modo espelhamento
-vmrsync --mirror backup <maquina> project1
+# Ou use modo direto (padrão, sem precisar de sudo)
+vmrsync backup <maquina> project1
 ```
 
 ### Obtendo Ajuda
@@ -909,7 +913,7 @@ vmrsync --verbose backup <maquina> project1 > vmrsync.log 2>&1
 | `command not found` | VM RSync não está no PATH | Adicione `$HOME/.local/bin` ao PATH |
 | `connection refused` | Servidor SSH não está rodando | Inicie servidor SSH no remoto |
 | `permission denied` | Chave SSH não configurada | Configure autenticação com chave SSH |
-| `directory does not exist` | Diretório remoto ausente | Execute `vmrsync prepare <maquina>` |
+| `directory does not exist` | Diretório remoto ausente | Crie o diretório remoto (padrão) ou execute `vmrsync prepare <maquina>` (para `--staging`) |
 | `rsync: command not found` | rsync não instalado | Instale rsync no local/remoto |
 | `sha256sum`/`shasum` não encontrado | peer sem ferramenta SHA-256 para `sync` | Instale `coreutils` no peer |
 | `[CONFLICT] ... no changes applied` | mesmo caminho mudou nos dois lados | Resolva os caminhos listados e rode `sync` de novo |

@@ -125,7 +125,7 @@ func fatalRemoteDirMissing(cfg *config.AppConfig, remoteRoot string, err error) 
 	if !ok || code != 1 {
 		FatalSSHError(cfg.Machine, err)
 	}
-	if !cfg.Mirror {
+	if cfg.Staging {
 		log.Fatalf("[ERROR] directory %s does not exist on %s. Run: vmrsync prepare %s",
 			remoteRoot, cfg.Machine, cfg.Machine)
 	}

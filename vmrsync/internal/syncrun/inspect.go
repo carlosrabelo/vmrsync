@@ -131,7 +131,7 @@ func Inspect(cfg *config.AppConfig) (*Inspection, error) {
 		return nil, err
 	}
 	if !rootExists {
-		if !cfg.Mirror {
+		if cfg.Staging {
 			return nil, fmt.Errorf("[ERROR] directory %s does not exist on %s. Run: vmrsync prepare %s", remoteRoot, cfg.Machine, cfg.Machine)
 		}
 		return nil, fmt.Errorf("[ERROR] directory %s does not exist on %s", remoteRoot, cfg.Machine)

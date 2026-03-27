@@ -121,7 +121,11 @@ func TestSplitRootOptions_configRemoteAndApply(t *testing.T) {
 	if cfg.LocalRoot != filepath.Join(home, "Sources1") || cfg.RemoteRoot != "/vmrsync/custom" {
 		t.Errorf("cfg = %+v", cfg)
 	}
+	if got := cfg.EffectiveRemoteRoot(); got != filepath.Join(home, "Sources1") {
+		t.Errorf("default EffectiveRemoteRoot = %q, want %q", got, filepath.Join(home, "Sources1"))
+	}
+	cfg.Staging = true
 	if got := cfg.EffectiveRemoteRoot(); got != "/vmrsync/custom" {
-		t.Errorf("EffectiveRemoteRoot = %q", got)
+		t.Errorf("staging EffectiveRemoteRoot = %q, want /vmrsync/custom", got)
 	}
 }

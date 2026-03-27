@@ -35,7 +35,7 @@ _vmrsync() {
 				'--verbose[Enable verbose output]' \
 				'--quiet[Suppress progress output]' \
 				'--no-delete[Do not delete files at destination]' \
-				'--mirror[Mirror local path on the remote]' \
+				'--staging[Use staging root (/vmrsync/<basename>) on an intermediate server]' \
 				'--timeout-seconds[Hard timeout for rsync]:seconds:' \
 				'1:machine:' \
 				'2:folder:'

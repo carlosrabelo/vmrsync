@@ -173,7 +173,7 @@ func TestRun_peerStatusShowsPlanAndConflictsWithoutApplying(t *testing.T) {
 	writeFile(t, filepath.Join(proj, "a.txt"), "local", 0644)
 	writeFile(t, filepath.Join(proj, "same.txt"), "local version", 0644)
 
-	rsyncrun.ExecSSHCheck = statusFakeCheck(map[string]bool{"/vmrsync/Sources": true, "/vmrsync/Sources/proj": true})
+	rsyncrun.ExecSSHCheck = statusFakeCheck(map[string]bool{root: true, proj: true})
 	rsyncrun.ExecSSH = func(args []string) error {
 		t.Fatalf("status must not call ssh mutations: %v", args)
 		return nil
@@ -206,6 +206,7 @@ func TestRun_peerStatusShowsPlanAndConflictsWithoutApplying(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"Status bridge [proj]:",
+		"Remote:   bridge:" + proj,
 		"Baseline: none (first sync)",
 		"Note: no baseline yet; the first sync will not delete anything.",
 		"Plan: 1 upload(s), 1 download(s), 0 delete remote, 0 delete local, 0 reconcile(s)",
@@ -217,7 +218,7 @@ func TestRun_peerStatusShowsPlanAndConflictsWithoutApplying(t *testing.T) {
 			t.Errorf("output missing %q:\n%s", want, got)
 		}
 	}
-	key := syncstate.Key("bridge", "/vmrsync/Sources", root, "proj")
+	key := syncstate.Key("bridge", root, root, "proj")
 	if _, exists, err := syncstate.Load(key); err != nil || exists {
 		t.Fatalf("status must not save baseline (exists=%v err=%v)", exists, err)
 	}

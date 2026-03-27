@@ -24,7 +24,7 @@ status without a machine is the only invocation with no positional arguments.
 Commands:
   restore     Sync FROM remote machine TO local machine (raw mirror)
   backup      Sync FROM local machine TO remote machine (raw mirror)
-  sync        Safe three-way sync with a peer: conflict abort and trash (staging or --mirror)
+  sync        Safe three-way sync with a peer: conflict abort and trash (direct or --staging)
   status      Show local baselines/git summary; status <machine> [<folder>] shows the sync plan
   check       Verify SSH connectivity and that sync paths exist
   prepare     Create and configure %s/<root> on remote machine (requires sudo)
@@ -43,31 +43,33 @@ Options:
   --quiet                Suppress progress output (errors still shown)
   --no-delete            Do not delete files at destination / skip deletion propagation
   --timeout-seconds <n>  Hard timeout for rsync runtime in seconds (0 disables; default: 7200)
-  --mirror               Mirror local path on the remote instead of using staging root
+  --staging              Use staging root (/vmrsync/<basename>) on an intermediate server instead of mirroring the local path
 
 Environment Variables:
-  VMRSYNC_PATH         Local sync root (also remote with --mirror; default: $HOME/Sources)
+  VMRSYNC_PATH         Local sync root (also remote by default; default: $HOME/Sources)
   XDG_STATE_HOME       Base for sync baselines and local trash (default: ~/.local/state)
   XDG_CONFIG_HOME      Base for optional vmrsync/roots.json presets (default: ~/.config)
 
-Staging root:
-  /vmrsync/<basename of local root> (e.g. ~/Sources -> /vmrsync/Sources, ~/Sources1 -> /vmrsync/Sources1)
+Remote root:
+  Default (direct): same absolute path as local root
+  With --staging:   /vmrsync/<basename of local root> (e.g. ~/Sources -> /vmrsync/Sources, ~/Sources1 -> /vmrsync/Sources1)
 
 Exclude files:
   Patterns from .vmrsyncignore in the synced folder are applied automatically.
 
 Examples:
-  %s prepare vm21
-  %s --root 1 prepare vm21
-  %s check vm21 project1
-  %s sync bridge project1
-  %s --dry-run sync bridge project1
-  %s --root 1 --dry-run sync bridge project1
+  %s sync other-pc project1
+  %s --dry-run sync other-pc project1
   %s status
-  %s --root 2 status bridge project1
+  %s status other-pc project1
   %s restore vm21 project1
   %s --exclude "*.log" --exclude "node_modules" backup vm21 project1
-  %s --mirror backup vm21 project1
   %s --ssh-port 2222 --ssh-key ~/.ssh/id_rsa restore vm21
-`, version.Version, cmd, config.VmrsyncRoot, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd)
+  %s prepare bridge
+  %s --root 1 prepare bridge
+  %s --staging check bridge project1
+  %s --staging sync bridge project1
+  %s --root 1 --staging --dry-run sync bridge project1
+  %s --root 2 --staging status bridge project1
+`, version.Version, cmd, config.VmrsyncRoot, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd, cmd)
 }

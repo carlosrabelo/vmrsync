@@ -16,12 +16,13 @@ Bidirectional file synchronization between a local workspace tree and remote mac
 ## Quick usage
 
 ```bash
-vmrsync prepare bridge
-vmrsync --dry-run sync bridge project1
-vmrsync --root 1 --dry-run sync bridge project1   # ~/Sources1 -> /vmrsync/Sources1
-vmrsync sync bridge project1
+vmrsync --dry-run sync other-pc project1
+vmrsync sync other-pc project1
 vmrsync status
-vmrsync --root 2 status bridge project1
+vmrsync prepare bridge
+vmrsync --root 1 --staging --dry-run sync bridge project1   # ~/Sources1 -> /vmrsync/Sources1
+vmrsync --staging sync bridge project1
+vmrsync --root 2 --staging status bridge project1
 ```
 
 ## Quick install

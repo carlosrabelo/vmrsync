@@ -46,6 +46,7 @@ func baseConfig(root, folder string) *config.AppConfig {
 		Machine:        "bridge",
 		Folder:         folder,
 		LocalRoot:      root,
+		Staging:        true,
 		TimeoutSeconds: 0,
 	}
 }
@@ -673,7 +674,7 @@ func TestStoredExcludesReused(t *testing.T) {
 	}
 }
 
-func TestRun_mirrorModePaths(t *testing.T) {
+func TestRun_directDefaultPaths(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	defer rsyncrun.RestoreExecDefaults()
 	defer remote.RestoreDefaults()
@@ -695,7 +696,7 @@ func TestRun_mirrorModePaths(t *testing.T) {
 	}
 
 	cfg := baseConfig(root, "proj")
-	cfg.Mirror = true
+	cfg.Staging = false
 	cfg.DryRun = true
 	var out strings.Builder
 	if err := Run(cfg, &out); err != nil {
@@ -703,14 +704,55 @@ func TestRun_mirrorModePaths(t *testing.T) {
 	}
 	wantRemote := "bridge:" + filepath.ToSlash(proj) + "/"
 	if !strings.Contains(strings.Join(listArgs, " "), wantRemote) {
-		t.Errorf("mirror list args missing %q: %v", wantRemote, listArgs)
+		t.Errorf("direct list args missing %q: %v", wantRemote, listArgs)
 	}
 	if !strings.Contains(out.String(), wantRemote) {
-		t.Errorf("output missing mirror remote %q:\n%s", wantRemote, out.String())
+		t.Errorf("output missing direct remote %q:\n%s", wantRemote, out.String())
 	}
 	if !strings.Contains(strings.Join(listArgs, " "), "--exclude=/.vmrsync-trash/") {
-		t.Errorf("mirror listing should exclude trash: %v", listArgs)
+		t.Errorf("direct listing should exclude trash: %v", listArgs)
 	}
+}
+
+func TestInspect_missingRemoteRootMessage(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	defer rsyncrun.RestoreExecDefaults()
+
+	root := newLocalRoot(t)
+	rsyncrun.ExecSSHCheck = fakeCheck(map[string]bool{
+		root:               false,
+		"/vmrsync/Sources": false,
+	})
+
+	t.Run("direct default does not suggest prepare", func(t *testing.T) {
+		cfg := baseConfig(root, "proj")
+		cfg.Staging = false
+		_, err := Inspect(cfg)
+		if err == nil {
+			t.Fatal("expected error for missing remote root")
+		}
+		if strings.Contains(err.Error(), "vmrsync prepare") {
+			t.Errorf("direct mode should not suggest prepare: %v", err)
+		}
+		want := fmt.Sprintf("directory %s does not exist on bridge", root)
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+	})
+
+	t.Run("staging suggests prepare", func(t *testing.T) {
+		cfg := baseConfig(root, "proj")
+		cfg.Staging = true
+		_, err := Inspect(cfg)
+		if err == nil {
+			t.Fatal("expected error for missing remote root")
+		}
+		for _, want := range []string{"directory /vmrsync/Sources does not exist on bridge", "Run: vmrsync prepare bridge"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want %q", err, want)
+			}
+		}
+	})
 }
 
 func TestWriteFilesFromListAndCopyPath(t *testing.T) {

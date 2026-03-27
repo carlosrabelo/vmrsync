@@ -51,7 +51,7 @@ func ParseSyncArgs(command string, args []string) *config.AppConfig {
 	fs.BoolVar(&cfg.NoDelete, "no-delete", false, "Do not delete files in destination")
 	fs.BoolVar(&cfg.Quiet, "quiet", false, "Suppress progress output (errors still shown)")
 	fs.IntVar(&cfg.TimeoutSeconds, "timeout-seconds", 7200, "Hard timeout for rsync runtime in seconds (0 disables)")
-	fs.BoolVar(&cfg.Mirror, "mirror", false, "Mirror local path on the remote instead of using /vmrsync")
+	fs.BoolVar(&cfg.Staging, "staging", false, "Use staging root (/vmrsync/<basename>) on an intermediate server instead of mirroring the local path")
 	fs.Usage = usage.Print
 
 	positional, flagTokens, err := argv.SplitArgs(args)

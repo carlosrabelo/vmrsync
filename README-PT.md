@@ -8,14 +8,14 @@ Sincronização bidirecional de arquivos entre uma árvore de trabalho local e m
 
 ## Destaques
 
-- `vmrsync sync <peer> [<folder>]` seguro de 3 vias com baseline por máquina e por peer, suportando tanto pontes de armazenamento quanto sync direto entre máquinas
+- `vmrsync sync <peer> [<folder>]` seguro de 3 vias com baseline por máquina e por peer, suportando tanto sync direto máquina-a-máquina (padrão) quanto pontes intermediárias de staging (`--staging`)
 - Aborta o plano inteiro em conflitos sem nenhuma alteração, nunca apaga no primeiro sync e move sobrescritas/exclusões para `.vmrsync-trash/` local ou remoto
 - Exclui `.git/` e `.vmrsync-trash/` automaticamente do `sync`, além de suportar `.vmrsyncignore`, `--exclude`, `--exclude-from` e `--no-delete`
 - Inspeciona baselines conhecidos, mudanças locais pendentes, resumo git por projeto e planos 3-vias do peer sem modificar arquivos via `vmrsync status`
 - Puxa ou envia para o host remoto com espelhos brutos `vmrsync restore` e `vmrsync backup` (não use em pontes compartilhadas)
-- Inicializa a raiz de staging `/vmrsync/<basename da raiz local>` em hosts remotos com `vmrsync prepare` (usa `sudo` no remoto)
+- Inicializa a raiz de staging `/vmrsync/<basename da raiz local>` em hosts intermediários com `vmrsync prepare` (usa `sudo` no remoto)
 - Alterne entre raízes locais com `--root <n|nome|pasta>` (`0` → `~/Sources`, `1` → `~/Sources1`, `2` → `~/Sources2`); presets opcionais em `~/.config/vmrsync/roots.json`
-- Staging mapeia `~/Sources` → `/vmrsync/Sources`, `~/Sources1` → `/vmrsync/Sources1`, etc.; use `--mirror` para espelhar o caminho local
+- O modo padrão espelha o caminho absoluto local diretamente no peer; use `--staging` para mapear `~/Sources` → `/vmrsync/Sources`, `~/Sources1` → `/vmrsync/Sources1`, etc. em um servidor intermediário
 - Recusa alvos que se resolvem para a máquina local (localhost, loopback, hostname local, IPs locais), incluindo formas `host:porta`
 - Pré-visualiza com `--dry-run`, limita o tempo com `--timeout-seconds`, ajusta SSH com `--ssh-port` / `--ssh-key` e verifica conectividade com `vmrsync check`
 - Instala shell completion system-wide via `sudo vmrsync completion bash|zsh|fish`
@@ -72,33 +72,34 @@ go install github.com/carlosrabelo/vmrsync/vmrsync/cmd/vmrsync@latest
 Guias completos (também em [GitHub Pages](https://carlosrabelo.github.io/vmrsync/)): [User Guide](docs/GUIDE.md) · [Guia de Uso](docs/GUIDE-PT.md)
 
 ```bash
-vmrsync prepare bridge               # cria /vmrsync/Sources no peer (staging, uma vez por raiz)
-vmrsync --root 1 prepare bridge          # cria /vmrsync/Sources1
-vmrsync --dry-run sync bridge project1
-vmrsync --root 1 --dry-run sync bridge project1   # local ~/Sources1 -> /vmrsync/Sources1
-vmrsync sync bridge project1         # sync seguro de 3 vias com a ponte (só armazenamento)
-vmrsync status                       # baselines, mudanças locais pendentes, resumo git
-vmrsync --root 2 status bridge project1  # plano 3-vias + conflitos para ~/Sources2, sem mudanças
-vmrsync --mirror sync outro-pc project1 # direto máquina-a-máquina (mesmo caminho local no peer)
-vmrsync check bridge project1
-vmrsync backup bridge project1       # espelho bruto de mão única (não use em ponte compartilhada)
-vmrsync restore bridge project1
+vmrsync sync outro-pc project1           # direto máquina-a-máquina (padrão, mesmo caminho local no peer)
+vmrsync --dry-run sync outro-pc project1
+vmrsync status                            # baselines, mudanças locais pendentes, resumo git
+vmrsync status outro-pc project1          # plano 3-vias + conflitos, sem mudanças
+vmrsync prepare bridge                    # cria /vmrsync/Sources na ponte (--staging, uma vez por raiz)
+vmrsync --root 1 prepare bridge           # cria /vmrsync/Sources1
+vmrsync --root 1 --staging --dry-run sync bridge project1   # local ~/Sources1 -> /vmrsync/Sources1
+vmrsync --staging sync bridge project1    # sync seguro de 3 vias com a ponte (só armazenamento)
+vmrsync --root 2 --staging status bridge project1  # plano 3-vias + conflitos para ~/Sources2, sem mudanças
+vmrsync --staging check bridge project1
+vmrsync backup outro-pc project1          # espelho bruto de mão única (não use em ponte compartilhada)
+vmrsync restore outro-pc project1
 sudo vmrsync completion bash
 ```
 
 Ordem fixa dos argumentos: `vmrsync [options] <command> <machine> [<folder>]`. As opções são opcionais e devem preceder o comando; opções depois do comando ou entre argumentos posicionais são rejeitadas. `status` sem máquina é a única invocação sem argumento posicional.
 
-A raiz padrão é `$HOME/Sources` (`VMRSYNC_PATH`). No modo staging (padrão) o remoto usa `/vmrsync/<basename da raiz local>` (ex.: `/vmrsync/Sources`, `/vmrsync/Sources1`); com `--mirror` o remoto usa o mesmo caminho. Seletores de raiz (`--root <n|nome|pasta>`, `-r`) sobrescrevem a raiz local por invocação.
+A raiz padrão é `$HOME/Sources` (`VMRSYNC_PATH`). No modo direto (padrão) o remoto usa o mesmo caminho absoluto local; com `--staging` o remoto usa `/vmrsync/<basename da raiz local>` em um servidor intermediário (ex.: `/vmrsync/Sources`, `/vmrsync/Sources1`). Seletores de raiz (`--root <n|nome|pasta>`, `-r`) sobrescrevem a raiz local por invocação.
 
 ## Configuração
 
 | Variável / flag | Padrão | Descrição |
 |-----------------|--------|-----------|
-| `VMRSYNC_PATH` | `$HOME/Sources` | Raiz de sync local (também remota com `--mirror`) |
+| `VMRSYNC_PATH` | `$HOME/Sources` | Raiz de sync local (também usada no remoto por padrão) |
 | `--root <n\|nome\|pasta>`, `-r` | — | Seleciona a raiz local; `0` → `~/Sources`, `1` → `~/Sources1`, `2` → `~/Sources2` |
 | `XDG_STATE_HOME` | `~/.local/state` | Base dos baselines (`vmrsync/state/`) e lixeira local (`vmrsync/trash/`) |
-| `XDG_CONFIG_HOME/vmrsync/roots.json` | ausente | Presets nomeados opcionais (`local`, `remote` opcional) |
-| `--mirror` | off | Espelha o caminho local no remoto em vez de `/vmrsync/<basename>` |
+| `XDG_CONFIG_HOME/vmrsync/roots.json` | ausente | Presets nomeados opcionais (`local`, `remote` opcional usado com `--staging` e `prepare`) |
+| `--staging` | off | Usa `/vmrsync/<basename>` em servidor intermediário em vez de espelhar o caminho local |
 | `--timeout-seconds` | `7200` | Limite rígido do rsync (`0` desativa) |
 | `.vmrsyncignore` | — | Padrões de exclusão carregados automaticamente |
 | `.vmrsync-trash` | reservado | Raiz oculta de lixeira no peer; sempre excluída e rejeitada como nome de pasta |

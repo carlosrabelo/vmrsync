@@ -59,8 +59,8 @@ func TestSplitArgs(t *testing.T) {
 		},
 		{
 			name:    "option after folder",
-			input:   []string{"backup", "vm21", "proj", "--mirror"},
-			wantErr: "unexpected option \"--mirror\" after \"proj\"",
+			input:   []string{"backup", "vm21", "proj", "--staging"},
+			wantErr: "unexpected option \"--staging\" after \"proj\"",
 		},
 		{
 			name:    "option between positionals",

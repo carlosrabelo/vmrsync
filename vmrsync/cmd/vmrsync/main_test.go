@@ -158,28 +158,41 @@ func TestDryRun(t *testing.T) {
 			wantOut: "--exclude=node_modules",
 		},
 		{
-			name:    "default uses /vmrsync/sources (no folder)",
+			name:    "default uses local root (no folder)",
 			args:    []string{"--dry-run", "restore", "vm21"},
+			env:     []string{srcEnv},
+			wantOut: "vm21:" + tmpSrc + "/",
+		},
+		{
+			name:    "default uses local root (with folder)",
+			args:    []string{"--dry-run", "restore", "vm21", "project1"},
+			env:     []string{srcEnv},
+			wantOut: "vm21:" + tmpSrc + "/project1/",
+		},
+		{
+			name:       "default does not use /vmrsync",
+			args:       []string{"--dry-run", "backup", "vm21", "71"},
+			env:        []string{srcEnv},
+			wantNotOut: "/vmrsync",
+		},
+		{
+			name:    "staging flag before command uses /vmrsync/sources (no folder)",
+			args:    []string{"--dry-run", "--staging", "restore", "vm21"},
 			env:     []string{srcEnv},
 			wantOut: "vm21:/vmrsync/sources/",
 		},
 		{
-			name:    "default uses /vmrsync/sources (with folder)",
-			args:    []string{"--dry-run", "restore", "vm21", "project1"},
+			name:    "staging flag before command uses /vmrsync/sources (with folder)",
+			args:    []string{"--dry-run", "--staging", "backup", "vm21", "71"},
 			env:     []string{srcEnv},
-			wantOut: "vm21:/vmrsync/sources/project1/",
+			wantOut: "vm21:/vmrsync/sources/71/",
 		},
 		{
-			name:    "mirror flag before command uses local root",
-			args:    []string{"--dry-run", "--mirror", "backup", "vm21", "71"},
-			env:     []string{srcEnv},
-			wantOut: "vm21:" + tmpSrc + "/71/",
-		},
-		{
-			name:       "mirror does not use /vmrsync",
-			args:       []string{"--dry-run", "--mirror", "backup", "vm21", "71"},
-			env:        []string{srcEnv},
-			wantNotOut: "/vmrsync",
+			name:     "removed mirror flag is rejected",
+			args:     []string{"--dry-run", "--mirror", "backup", "vm21", "71"},
+			env:      []string{srcEnv},
+			wantOut:  "flag provided but not defined: -mirror",
+			wantExit: 2,
 		},
 		{
 			name:    "exclude-from patterns before command",
@@ -270,22 +283,28 @@ func TestDryRun(t *testing.T) {
 }
 
 func TestEffectiveRemoteRoot(t *testing.T) {
-	t.Run("default uses /vmrsync/basename", func(t *testing.T) {
+	t.Run("default uses local root", func(t *testing.T) {
 		cfg := &config.AppConfig{LocalRoot: "/home/user/Sources"}
+		if got := cfg.EffectiveRemoteRoot(); got != "/home/user/Sources" {
+			t.Errorf("got %q, want /home/user/Sources", got)
+		}
+	})
+	t.Run("default ignores remote override", func(t *testing.T) {
+		cfg := &config.AppConfig{LocalRoot: "/home/user/Sources1", RemoteRoot: "/vmrsync/custom"}
+		if got := cfg.EffectiveRemoteRoot(); got != "/home/user/Sources1" {
+			t.Errorf("got %q, want /home/user/Sources1", got)
+		}
+	})
+	t.Run("staging uses /vmrsync/basename", func(t *testing.T) {
+		cfg := &config.AppConfig{Staging: true, LocalRoot: "/home/user/Sources"}
 		if got := cfg.EffectiveRemoteRoot(); got != "/vmrsync/Sources" {
 			t.Errorf("got %q, want /vmrsync/Sources", got)
 		}
 	})
-	t.Run("override wins over derived", func(t *testing.T) {
-		cfg := &config.AppConfig{LocalRoot: "/home/user/Sources1", RemoteRoot: "/vmrsync/custom"}
+	t.Run("staging override wins over derived", func(t *testing.T) {
+		cfg := &config.AppConfig{Staging: true, LocalRoot: "/home/user/Sources1", RemoteRoot: "/vmrsync/custom"}
 		if got := cfg.EffectiveRemoteRoot(); got != "/vmrsync/custom" {
 			t.Errorf("got %q, want /vmrsync/custom", got)
-		}
-	})
-	t.Run("mirror uses local root", func(t *testing.T) {
-		cfg := &config.AppConfig{Mirror: true, LocalRoot: "/home/user/Sources"}
-		if got := cfg.EffectiveRemoteRoot(); got != "/home/user/Sources" {
-			t.Errorf("got %q, want /home/user/Sources", got)
 		}
 	})
 }
@@ -308,6 +327,7 @@ func TestRunSyncStaging(t *testing.T) {
 		Machine:   "vm21",
 		Folder:    "71",
 		LocalRoot: dir,
+		Staging:   true,
 	}
 	rsyncrun.RunSync(cfg)
 
@@ -421,7 +441,7 @@ func TestParseArgs(t *testing.T) {
 		wantVerbose  bool
 		wantNoDelete bool
 		wantTimeout  int
-		wantMirror   bool
+		wantStaging  bool
 	}{
 		{
 			args:        []string{"vm21"},
@@ -480,10 +500,10 @@ func TestParseArgs(t *testing.T) {
 			wantTimeout: 0,
 		},
 		{
-			args:        []string{"--mirror", "vm21"},
+			args:        []string{"--staging", "vm21"},
 			command:     "restore",
 			wantMachine: "vm21",
-			wantMirror:  true,
+			wantStaging: true,
 			wantTimeout: 7200,
 		},
 	}
@@ -515,8 +535,8 @@ func TestParseArgs(t *testing.T) {
 			if cfg.TimeoutSeconds != tt.wantTimeout {
 				t.Errorf("TimeoutSeconds = %v, want %v", cfg.TimeoutSeconds, tt.wantTimeout)
 			}
-			if cfg.Mirror != tt.wantMirror {
-				t.Errorf("Mirror = %v, want %v", cfg.Mirror, tt.wantMirror)
+			if cfg.Staging != tt.wantStaging {
+				t.Errorf("Staging = %v, want %v", cfg.Staging, tt.wantStaging)
 			}
 		})
 	}
@@ -599,8 +619,21 @@ func TestRootSelectionBinary(t *testing.T) {
 		"VMRSYNC_SKIP_UID_CHECK=1",
 	}
 
-	t.Run("root 1 dry-run restore", func(t *testing.T) {
+	t.Run("root 1 dry-run restore uses local absolute path", func(t *testing.T) {
 		out, code := runBinary([]string{"--root", "1", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code != 0 {
+			t.Fatalf("exit=%d output=%s", code, out)
+		}
+		want := "vm21:" + filepath.Join(home, "Sources1", "project1") + "/"
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+		if strings.Contains(out, "/vmrsync/") {
+			t.Errorf("default mode should not use /vmrsync:\n%s", out)
+		}
+	})
+	t.Run("root 1 staging uses /vmrsync/Sources1", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "1", "--staging", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
 		if code != 0 {
 			t.Fatalf("exit=%d output=%s", code, out)
 		}
@@ -613,37 +646,37 @@ func TestRootSelectionBinary(t *testing.T) {
 			}
 		}
 	})
-	t.Run("root 2 mirror uses local absolute path", func(t *testing.T) {
-		out, code := runBinary([]string{"--root", "2", "--mirror", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
-		if code != 0 {
+	t.Run("root 2 staging uses /vmrsync/Sources2", func(t *testing.T) {
+		out, code := runBinary([]string{"--root", "2", "--staging", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
+		if code != 0 || !strings.Contains(out, "vm21:/vmrsync/Sources2/project1/") {
 			t.Fatalf("exit=%d output=%s", code, out)
-		}
-		want := "vm21:" + filepath.Join(home, "Sources2", "project1") + "/"
-		if !strings.Contains(out, want) {
-			t.Errorf("output missing %q:\n%s", want, out)
 		}
 	})
 	t.Run("root 0 maps to Sources", func(t *testing.T) {
 		out, code := runBinary([]string{"--root", "0", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
-		if code != 0 || !strings.Contains(out, "vm21:/vmrsync/Sources/project1/") {
+		want := "vm21:" + filepath.Join(home, "Sources", "project1") + "/"
+		if code != 0 || !strings.Contains(out, want) {
 			t.Fatalf("exit=%d output=%s", code, out)
 		}
 	})
 	t.Run("root value Sources1", func(t *testing.T) {
 		out, code := runBinary([]string{"--root", "Sources1", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
-		if code != 0 || !strings.Contains(out, "vm21:/vmrsync/Sources1/project1/") {
+		want := "vm21:" + filepath.Join(home, "Sources1", "project1") + "/"
+		if code != 0 || !strings.Contains(out, want) {
 			t.Fatalf("exit=%d output=%s", code, out)
 		}
 	})
 	t.Run("root equals path", func(t *testing.T) {
 		out, code := runBinary([]string{"--root=" + filepath.Join(home, "Sources2"), "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
-		if code != 0 || !strings.Contains(out, "vm21:/vmrsync/Sources2/project1/") {
+		want := "vm21:" + filepath.Join(home, "Sources2", "project1") + "/"
+		if code != 0 || !strings.Contains(out, want) {
 			t.Fatalf("exit=%d output=%s", code, out)
 		}
 	})
 	t.Run("short -r s2", func(t *testing.T) {
 		out, code := runBinary([]string{"-r", "2", "--dry-run", "restore", "vm21", "project1"}, baseEnv...)
-		if code != 0 || !strings.Contains(out, "vmrsync/Sources2/project1/") {
+		want := "vm21:" + filepath.Join(home, "Sources2", "project1") + "/"
+		if code != 0 || !strings.Contains(out, want) {
 			t.Fatalf("exit=%d output=%s", code, out)
 		}
 	})
@@ -801,7 +834,7 @@ func TestRunSyncRestore(t *testing.T) {
 	rsyncrun.RunSync(cfg)
 
 	joined := strings.Join(capturedArgs, " ")
-	wantRemote := fmt.Sprintf("vm21:/vmrsync/%s/proj/", filepath.Base(dir))
+	wantRemote := fmt.Sprintf("vm21:%s/proj/", dir)
 	for _, want := range []string{wantRemote, "--delete"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("expected %q in rsync args: %s", want, joined)
@@ -830,13 +863,13 @@ func TestRunSyncBackup(t *testing.T) {
 	}
 	rsyncrun.RunSync(cfg)
 
-	wantRemote := fmt.Sprintf("vm21:/vmrsync/%s/proj/", filepath.Base(dir))
+	wantRemote := fmt.Sprintf("vm21:%s/proj/", dir)
 	if !strings.Contains(strings.Join(capturedArgs, " "), wantRemote) {
 		t.Errorf("expected %q in rsync args: %v", wantRemote, capturedArgs)
 	}
 }
 
-func TestRunSyncMirror(t *testing.T) {
+func TestRunSyncStagingBackup(t *testing.T) {
 	var capturedArgs []string
 	rsyncrun.ExecSSHCheck = func(args []string) error { return nil }
 	rsyncrun.ExecSSH = func(args []string) error { return nil }
@@ -854,11 +887,11 @@ func TestRunSyncMirror(t *testing.T) {
 		Machine:   "vm21",
 		Folder:    "proj",
 		LocalRoot: dir,
-		Mirror:    true,
+		Staging:   true,
 	}
 	rsyncrun.RunSync(cfg)
 
-	wantRemote := fmt.Sprintf("vm21:%s/proj/", dir)
+	wantRemote := fmt.Sprintf("vm21:/vmrsync/%s/proj/", filepath.Base(dir))
 	if !strings.Contains(strings.Join(capturedArgs, " "), wantRemote) {
 		t.Errorf("expected %q in rsync args: %v", wantRemote, capturedArgs)
 	}
@@ -991,8 +1024,8 @@ func TestSyncHostSafetyAndParsing(t *testing.T) {
 		}
 	})
 	t.Run("parse sync flags", func(t *testing.T) {
-		cfg := cli.ParseSyncArgs("sync", []string{"--mirror", "--no-delete", "vm21", "proj"})
-		if cfg.Command != "sync" || cfg.Machine != "vm21" || cfg.Folder != "proj" || !cfg.Mirror || !cfg.NoDelete {
+		cfg := cli.ParseSyncArgs("sync", []string{"--staging", "--no-delete", "vm21", "proj"})
+		if cfg.Command != "sync" || cfg.Machine != "vm21" || cfg.Folder != "proj" || !cfg.Staging || !cfg.NoDelete {
 			t.Errorf("ParseSyncArgs = %+v", cfg)
 		}
 	})
@@ -1021,9 +1054,12 @@ func TestHelpListsSyncAndStatus(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit=%d", code)
 	}
-	for _, want := range []string{"  sync ", "  status "} {
+	for _, want := range []string{"  sync ", "  status ", "--staging"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help missing %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "--mirror") {
+		t.Errorf("help should not mention removed --mirror flag:\n%s", out)
 	}
 }
